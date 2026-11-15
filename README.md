@@ -1,4 +1,4 @@
-# ⚡ NetProbe v0.1 - Konsola Telemetrii i Diagnostyki Sieciowej NOC
+# ⚡ NetProbe v0.2 - Konsola Telemetrii i Diagnostyki Sieciowej NOC
 
 Zaawansowane narzędzie w **Go (Golang)** do ciągłego próbkowania sieci, monitorowania opóźnień (Ping), stabilności (Jitter, Packet Loss), przepustowości (Speedtest SLA), diagnostyki przeskoków (**MTR / Traceroute**) oraz dostępności usług (DNS, HTTP).
 
@@ -6,7 +6,23 @@ Zaprojektowane w stylistyce **NOC (Network Operations Center)** z interaktywną 
 
 ---
 
-## 🌟 Nowe i kluczowe możliwości w v0.1
+## 🌟 Nowe możliwości w v0.2
+
+1. **Dynamiczne Statusy Kolorystyczne Kafelków Telemetrycznych (KPI Ribbon):**
+   - 3-kolorowy inteligentny system klasyfikacji zdrowia łącza w czasie rzeczywistym:
+     - 🟢 **Zielony (Wzorowy / Dobry):** Parametry w 100% zgodne ze sztuką sieciową i SLA.
+     - 🟡 **Żółty (Ostrzeżenie / Pogorszenie):** Chwilowe obciążenie bufora lub podwyższone opóźnienia.
+     - 🔴 **Czerwony (Krytyczny / Naruszenie SLA):** Poważna degradacja, wysoka utrata pakietów (&gt;2%) lub spadek prędkości poniżej 70% umowy wg wytycznych UKE.
+2. **Pełna Klikalność i Interaktywność Kafelków KPI:**
+   - Każdy z 7 kafelków paska telemetrycznego (`Śr. Opóźnienie`, `Jitter`, `Utrata Pakietów`, `Przepustowość SLA`, `Resolv DNS`, `Jakość MOS`, `Bufferbloat Grade`) jest klikalny i otwiera powiązany panel analityczny z wykresem historycznym, percentylami i szczegółami.
+3. **Zaktualizowana Dokumentacja Systemu (`📖 DOKUMENTACJA`):**
+   - Dawna pigułka wiedzy przekształcona w pełną dokumentację systemową z opisem metryk, norm, kolorów kafelków, diagnostyki hop-by-hop i podstawy prawnej UKE / UE 2015/2120.
+4. **Wbudowana Integracja z Forgejo (Homelab / Tailnet):**
+   - Bezpośrednia synchronizacja kodu z prywatnym serwerem Git w sieci Tailscale.
+
+---
+
+## 🚀 Kluczowe możliwości architektury NetProbe
 
 1. **Certyfikowany Audyt Pełny (Metodyka: 3x Próba per Moduł) & Hub Historii:**
    - Każdy test diagnostyczny (**Ping/Jitter/Loss, Benchmark DNS, Speedtest Download/Upload, Bufferbloat Grade A+..F, MTR Traceroute hop-by-hop, Wskaźnik VoIP MOS**) jest wykonywany w **3 niezależnych seriach pomiarowych**. Wyniki są uśredniane, co eliminuje chwilowe piki, zakłócenia buforów i daje materiał dowodowy o najwyższej wiarygodności technicznej i prawnej.

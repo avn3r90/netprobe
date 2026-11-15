@@ -119,7 +119,7 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeJSON(w, http.StatusOK, map[string]interface{}{
-		"version":             "0.1",
+		"version":             "0.2",
 		"status":              status,
 		"active_incident":     activeInc,
 		"geo":                 geoInfo,
@@ -628,7 +628,7 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, statusCode, map[string]interface{}{
 		"status":         statusStr,
 		"database":       dbStatus,
-		"version":        "0.1",
+		"version":        "0.2",
 		"uptime_seconds": uptimeSec,
 		"timestamp":      time.Now().Format(time.RFC3339),
 	})

@@ -22,7 +22,7 @@
         <div class="brand-text">
           <div class="brand-title">
             <span>NETPROBE</span>
-            <span class="sys-ver">v0.1.0-NOC</span>
+            <span class="sys-ver">v0.2.0-NOC</span>
           </div>
           <div class="brand-sub">KONSOLA TELEMETRII I DIAGNOSTYKI SIECIOWEJ</div>
         </div>
@@ -65,8 +65,8 @@
         <button id="openEventsBtn" class="action-btn btn-events" title="Rejestr zdarzeń sieciowych: awarie, spowolnienia, utraty pakietów">
           🚨 REJESTR ZDARZEŃ <span class="events-badge" id="eventsBadge">0</span>
         </button>
-        <button id="openKnowledgeBtn" class="action-btn btn-knowledge" title="Kompendium wiedzy: jak interpretować pomiary i złożyć reklamację u operatora">
-          📘 PIGUŁKA WIEDZY
+        <button id="openKnowledgeBtn" class="action-btn btn-knowledge" title="Dokumentacja systemu: opis metryk, kolorów kafelków, normy i procedury reklamacji">
+          📖 DOKUMENTACJA
         </button>
         <button id="openSettingsBtn" class="action-btn btn-settings" title="Ustawienia łącza, nominalna przepustowość, progi alertów i retencja">
           ⚙ KONFIGURACJA & SLA
@@ -788,16 +788,16 @@
   </div>
 
   <!-- ===================================================================
-       MODAL 6: PIGUŁKA WIEDZY, HOW-TO & INSTRUKCJA REKLAMACJI ISP
+       MODAL 6: DOKUMENTACJA SYSTEMU, HOW-TO & INSTRUKCJA REKLAMACJI ISP
        =================================================================== -->
   <div class="modal-overlay hidden" id="modalKnowledge">
     <div class="modal-window modal-wide knowledge-modal">
       <div class="modal-head">
         <div class="modal-title-box">
-          <span class="modal-icon">📘</span>
+          <span class="modal-icon">📖</span>
           <div>
-            <h3>PIGUŁKA WIEDZY // KOMPENDIUM DIAGNOSTYKI SIECI & REKLAMACJA ISP</h3>
-            <span class="modal-sub">Jak czytać telemetrię NetProbe, gdzie szukać źródła problemu i jak dochodzić praw u operatora</span>
+            <h3>DOKUMENTACJA SYSTEMU // METRYKI, STATUSY KAFELKÓW & REKLAMACJA ISP</h3>
+            <span class="modal-sub">Przewodnik po parametrach telemetrii, kolorystyce wskaźników KPI, diagnostyce tras i procedurach UKE</span>
           </div>
         </div>
         <button class="modal-close-btn" data-close="modalKnowledge">✕</button>
@@ -882,6 +882,29 @@
                 <li><strong>D / F (Wzrost &gt; 60 ms):</strong> Krytyczny lag (tzw. "rubberbanding"), zrywanie Discord/Teams. Rozwiązanie: włączenie algorytmu <strong>SQM (CAKE/FQ-CoDel)</strong> w routerze.</li>
               </ul>
               <p><strong>Wskaźnik MOS (ITU-T G.107):</strong> Skala 1.0 – 4.5 oceniająca jakość głosu VoIP i responsywność rozgrywek online. Wynik <strong>powyżej 4.3</strong> oznacza idealne parametry studyjne.</p>
+            </div>
+          </article>
+
+          <!-- Karta 6: Kolorystyka i Klikalność Kafelków KPI -->
+          <article class="kb-card">
+            <div class="kb-card-header">
+              <span class="kb-icon">🎨</span>
+              <h4>6. STATUSY KOLORYSTYCZNE KAFELKÓW & KLIKALNOŚĆ KPI</h4>
+            </div>
+            <div class="kb-card-content">
+              <p>Górny pasek telemetryczny KPI w czasie rzeczywistym ocenia stan każdego parametru łącza, stosując 3-poziomowy system wizualny:</p>
+              <ul class="kb-list">
+                <li><strong style="color:#10b981;">🟢 ZIELONY (Wzorowy / Dobry):</strong> Parametr w pełni zgodny z normą technologiczną i SLA operatora. Brak uchybień.
+                  <br><span style="font-size:0.75rem; color:var(--text-muted);">Ping &le; 25 ms, Jitter &le; 3 ms, Strata &lt; 0.5% (Uptime &ge; 99.5%), SLA &ge; 85%, DNS &le; 25 ms, MOS &ge; 4.2, Bufferbloat A+/A/B.</span>
+                </li>
+                <li><strong style="color:#f59e0b;">🟡 ŻÓŁTY (Ostrzeżenie / Pogorszenie):</strong> Parametr akceptowalny, lecz odbiegający od optymalnego. Wskazuje na obciążenie buforów lub podwyższone opóźnienia trasowania.
+                  <br><span style="font-size:0.75rem; color:var(--text-muted);">Ping 25–60 ms, Jitter 3–8 ms, Strata 0.5–2%, SLA 70–84%, DNS 25–60 ms, MOS 3.8–4.19, Bufferbloat C.</span>
+                </li>
+                <li><strong style="color:#ef4444;">🔴 CZERWONY (Krytyczny / Awaria):</strong> Poważna anomalia, brak stabilności lub naruszenie warunków kontraktu SLA. Podstawa do zgłoszenia reklamacyjnego wg wytycznych UKE.
+                  <br><span style="font-size:0.75rem; color:var(--text-muted);">Ping &gt; 60 ms, Jitter &gt; 8 ms, Strata &gt; 2% (Uptime &lt; 98%), SLA &lt; 70% (naruszenie umowy), DNS &gt; 60 ms, MOS &lt; 3.8, Bufferbloat D/F.</span>
+                </li>
+              </ul>
+              <p><strong>Pełna klikalność:</strong> Każdy z 7 kafelków paska KPI jest interaktywny. Kliknięcie natychmiast otwiera powiązany modal analityczny z wykresem historycznym, percentylami i szczegółami pomiarów.</p>
             </div>
           </article>
         </div>
