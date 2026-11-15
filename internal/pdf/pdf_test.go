@@ -29,9 +29,9 @@ func TestGenerateAuditReportPDF(t *testing.T) {
 		BufferbloatIdleRtt:    11.2,
 		BufferbloatDlDelta:    3.5,
 		BufferbloatUlDelta:    5.1,
-		FastestDNS:            "Cloudflare (1.1.1.1)",
+		FastestDNS:            "Google DNS (8.8.8.8)",
 		FastestDNSMs:          8.4,
-		MTRTarget:             "1.1.1.1",
+		MTRTarget:             "8.8.8.8",
 		MTRHopsCount:          9,
 		MTRMaxLoss:            0.0,
 		MTRWorstHop:           0,
@@ -72,7 +72,7 @@ func TestGenerateHistoryReportPDF(t *testing.T) {
 			UploadMbps:            48.0,
 			SLARealizationPercent: 95.0,
 			BufferbloatGrade:      "A",
-			FastestDNS:            "Cloudflare (1.1.1.1)",
+			FastestDNS:            "Google DNS (8.8.8.8)",
 			OverallStatus:         "OPTYMALNE",
 		},
 	}
@@ -139,9 +139,9 @@ func TestGenerateAuditReportPDF_UserCase(t *testing.T) {
 		BufferbloatIdleRtt:    3.0,
 		BufferbloatDlDelta:    23.0,
 		BufferbloatUlDelta:    0.0,
-		FastestDNS:            "Cloudflare (1.1.1.1)",
+		FastestDNS:            "Google DNS (8.8.8.8)",
 		FastestDNSMs:          2.8,
-		MTRTarget:             "1.1.1.1",
+		MTRTarget:             "8.8.8.8",
 		MTRHopsCount:          9,
 		MTRMaxLoss:            0.0,
 		MTRWorstHop:           0,
@@ -169,4 +169,58 @@ func TestGenerateAuditReportPDF_UserCase(t *testing.T) {
 	}
 
 	_ = os.WriteFile("C:/Users/avn3r/.gemini/antigravity/brain/abbaf5ef-a926-4d0d-8382-52ae153b5bf3/sample_audit_fixed.pdf", data, 0644)
+}
+
+func TestGenerateEventsReportPDF(t *testing.T) {
+	now := time.Now()
+	incidents := []db.Incident{
+		{
+			ID:              1,
+			StartTime:       now.Add(-2 * time.Hour),
+			DurationSeconds: 195,
+			IncidentType:    "SPEED_DEGRADATION",
+			IncidentClass:   "TRANSIENT",
+			RootCause:       "ISP_WAN",
+			Description:     "Przepustowość pobierania drastycznie spadła do 18.9 Mbps (6.3% SLA).",
+			IsActive:        false,
+		},
+		{
+			ID:              2,
+			StartTime:       now.Add(-1 * time.Hour),
+			DurationSeconds: 182,
+			IncidentType:    "PACKET_LOSS",
+			IncidentClass:   "PERSISTENT",
+			RootCause:       "ISP_WAN",
+			Description:     "Wykryto stratę pakietów 50.0% na węzłach zewnętrznych 8.8.8.8, 9.9.9.9.",
+			IsActive:        false,
+		},
+	}
+
+	summary := &db.SummaryStats{
+		TotalSamples:       1420,
+		AvgPingMs:          14.2,
+		AvgPacketLoss:      0.45,
+		UptimePercent:      99.78,
+		TotalOutageSeconds: 377,
+		OutageIncidents:    2,
+	}
+
+	geoInfo := &geo.Info{
+		PublicIP: "194.15.122.104",
+		ISP:      "LAITO Sp. z o.o.",
+		City:     "Warszawa",
+		Country:  "PL",
+	}
+
+	cfg := &config.Config{
+		RouterIP: "192.168.50.1",
+	}
+
+	pdfBytes, err := GenerateEventsReportPDF(incidents, summary, geoInfo, cfg, 300, 50, "all", "")
+	if err != nil {
+		t.Fatalf("GenerateEventsReportPDF failed: %v", err)
+	}
+	if len(pdfBytes) < 3000 {
+		t.Fatalf("Events PDF too small: %d bytes", len(pdfBytes))
+	}
 }

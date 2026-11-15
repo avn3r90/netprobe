@@ -25,7 +25,7 @@ func Load() *Config {
 	port := getEnv("PORT", "44555")
 	dataDir := getEnv("DATA_DIR", "./data")
 	routerIP := getEnv("ROUTER_IP", "")
-	mtrTarget := getEnv("MTR_TARGET", "1.1.1.1")
+	mtrTarget := getEnv("MTR_TARGET", "8.8.8.8")
 
 	pingSec := getEnvInt("PING_INTERVAL_SEC", 10)
 	dnsSec := getEnvInt("DNS_INTERVAL_SEC", 60)
@@ -35,7 +35,7 @@ func Load() *Config {
 
 	autoMtr := getEnvBool("AUTO_MTR_ON_LOSS", true)
 
-	rawTargets := getEnv("ADDITIONAL_TARGETS", "1.1.1.1,8.8.8.8,9.9.9.9,208.67.222.222,94.140.14.14,4.2.2.2")
+	rawTargets := getEnv("ADDITIONAL_TARGETS", "8.8.8.8,9.9.9.9,208.67.222.222,94.140.14.14,4.2.2.2")
 	var additionalTargets []string
 	for _, t := range strings.Split(rawTargets, ",") {
 		t = strings.TrimSpace(t)

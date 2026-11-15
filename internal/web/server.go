@@ -73,6 +73,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /api/audit/status", s.handleAuditStatus)
 	s.mux.HandleFunc("GET /api/export/pdf/audit", s.handleExportPDFAudit)
 	s.mux.HandleFunc("GET /api/export/pdf/history", s.handleExportPDFHistory)
+	s.mux.HandleFunc("GET /api/export/pdf/events", s.handleExportPDFEvents)
 	s.mux.HandleFunc("GET /api/targets", s.handleGetTargets)
 	s.mux.HandleFunc("POST /api/targets", s.handleAddTarget)
 	s.mux.HandleFunc("DELETE /api/targets", s.handleDeleteTarget)
@@ -119,7 +120,7 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeJSON(w, http.StatusOK, map[string]interface{}{
-		"version":             "0.2",
+		"version":             "0.3",
 		"status":              status,
 		"active_incident":     activeInc,
 		"geo":                 geoInfo,
@@ -273,7 +274,7 @@ func (s *Server) handleTriggerBufferbloat(w http.ResponseWriter, r *http.Request
 
 	target := r.URL.Query().Get("target")
 	if target == "" {
-		target = "1.1.1.1"
+		target = "8.8.8.8"
 	}
 
 	go func() {
@@ -362,7 +363,6 @@ func (s *Server) handleGetTargets(w http.ResponseWriter, r *http.Request) {
 
 	routerEnabled := s.store.GetSetting("target_enabled_router", "1") == "1"
 	nearestEnabled := s.store.GetSetting("target_enabled_nearest", "1") == "1"
-	cfEnabled := s.store.GetSetting("target_enabled_1.1.1.1", "1") == "1"
 	googleEnabled := s.store.GetSetting("target_enabled_8.8.8.8", "1") == "1"
 	quad9Enabled := s.store.GetSetting("target_enabled_9.9.9.9", "1") == "1"
 	ciscoEnabled := s.store.GetSetting("target_enabled_208.67.222.222", "1") == "1"
@@ -397,13 +397,6 @@ func (s *Server) handleGetTargets(w http.ResponseWriter, r *http.Request) {
 			Enabled: nearestEnabled,
 		})
 	}
-	list = append(list, TargetItem{
-		Host:    "1.1.1.1",
-		Label:   "Cloudflare DNS (Główny)",
-		Type:    "dns",
-		Builtin: true,
-		Enabled: cfEnabled,
-	})
 	list = append(list, TargetItem{
 		Host:    "8.8.8.8",
 		Label:   "Google Public DNS",
@@ -585,8 +578,6 @@ func (s *Server) handleToggleTarget(w http.ResponseWriter, r *http.Request) {
 		var key string
 		if req.Host == s.cfg.RouterIP {
 			key = "target_enabled_router"
-		} else if strings.Contains(req.Host, "1.1.1.1") {
-			key = "target_enabled_1.1.1.1"
 		} else if strings.Contains(req.Host, "8.8.8.8") {
 			key = "target_enabled_8.8.8.8"
 		} else if strings.Contains(req.Host, "9.9.9.9") {
@@ -628,7 +619,7 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, statusCode, map[string]interface{}{
 		"status":         statusStr,
 		"database":       dbStatus,
-		"version":        "0.2",
+		"version":        "0.3",
 		"uptime_seconds": uptimeSec,
 		"timestamp":      time.Now().Format(time.RFC3339),
 	})
@@ -755,6 +746,53 @@ func (s *Server) handleExportPDFHistory(w http.ResponseWriter, r *http.Request) 
 	}
 
 	fileName := fmt.Sprintf("netprobe_raport_historii_%s.pdf", time.Now().Format("20060102_150405"))
+	w.Header().Set("Content-Type", "application/pdf")
+	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=\"%s\"", fileName))
+	w.Header().Set("Content-Length", strconv.Itoa(len(pdfBytes)))
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(pdfBytes)
+}
+
+func (s *Server) handleExportPDFEvents(w http.ResponseWriter, r *http.Request) {
+	classFilter := r.URL.Query().Get("class")
+	if classFilter == "" {
+		classFilter = "all"
+	}
+	searchFilter := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("search")))
+
+	rawIncidents, err := s.store.GetRecentIncidents(500, classFilter)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "Błąd odczytu bazy zdarzeń: "+err.Error())
+		return
+	}
+
+	var filtered []db.Incident
+	for _, inc := range rawIncidents {
+		if searchFilter != "" {
+			combined := strings.ToLower(inc.IncidentType + " " + inc.Description + " " + inc.RootCause + " " + inc.IncidentClass)
+			if !strings.Contains(combined, searchFilter) {
+				continue
+			}
+		}
+		filtered = append(filtered, inc)
+	}
+
+	since := time.Now().AddDate(0, 0, -14)
+	summary, _ := s.store.GetSummaryStats(since)
+	geoInfo := s.geoSvc.GetCurrent()
+
+	nomDownStr := s.store.GetSetting("nominal_download_mbps", "300")
+	nomUpStr := s.store.GetSetting("nominal_upload_mbps", "50")
+	nomDown, _ := strconv.ParseFloat(nomDownStr, 64)
+	nomUp, _ := strconv.ParseFloat(nomUpStr, 64)
+
+	pdfBytes, err := pdf.GenerateEventsReportPDF(filtered, &summary, &geoInfo, s.cfg, nomDown, nomUp, classFilter, searchFilter)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "Błąd generowania raportu PDF zdarzeń: "+err.Error())
+		return
+	}
+
+	fileName := fmt.Sprintf("netprobe_rejestr_zdarzen_%s.pdf", time.Now().Format("20060102_150405"))
 	w.Header().Set("Content-Type", "application/pdf")
 	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=\"%s\"", fileName))
 	w.Header().Set("Content-Length", strconv.Itoa(len(pdfBytes)))

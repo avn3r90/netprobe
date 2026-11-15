@@ -431,7 +431,7 @@ func (s *Store) initSchema() error {
 		('speed_threshold_percent', '70'),
 		('test_mode', 'all'),
 		('audit_interval_min', '15'),
-		('mtr_default_target', '1.1.1.1'),
+		('mtr_default_target', '8.8.8.8'),
 		('auto_mtr_mode', 'failed'),
 		('data_retention_days', '14'),
 		('is_configured', '0');

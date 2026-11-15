@@ -159,7 +159,6 @@ func (e *Engine) GetNextAutoMTRTarget(preferred string) string {
 
 	// Diverse pool of top recommended providers & transit backbones
 	pool := []string{
-		"1.1.1.1",        // Cloudflare (AS13335)
 		"8.8.8.8",        // Google Public DNS (AS15169)
 		"9.9.9.9",        // Quad9 Secure DNS (AS19281)
 		"208.67.222.222", // Cisco OpenDNS (AS36692)
@@ -219,7 +218,7 @@ func (e *Engine) GetNextAutoMTRTarget(preferred string) string {
 		if len(pool) > 0 {
 			selected = pool[0]
 		} else {
-			selected = "1.1.1.1"
+			selected = "8.8.8.8"
 		}
 	}
 
@@ -238,7 +237,7 @@ func (e *Engine) IsSpeedtestRunning() bool {
 
 func (e *Engine) TriggerBufferbloat(pingTarget string) (*db.BufferbloatSample, error) {
 	if pingTarget == "" {
-		pingTarget = "1.1.1.1"
+		pingTarget = "8.8.8.8"
 	}
 	sample, err := e.bufferbloat.Run(pingTarget)
 	if err != nil {
@@ -379,10 +378,6 @@ func (e *Engine) executePingCycle() {
 		}
 	}
 
-	if testMode == "all" || e.store.GetSetting("target_enabled_1.1.1.1", "1") == "1" {
-		targets = append(targets, targetInfo{Target: "1.1.1.1", TargetType: "dns"})
-	}
-
 	if testMode == "all" || e.store.GetSetting("target_enabled_8.8.8.8", "1") == "1" {
 		targets = append(targets, targetInfo{Target: "8.8.8.8", TargetType: "dns"})
 	}
@@ -439,7 +434,7 @@ func (e *Engine) executePingCycle() {
 		if res.TargetType == "router" {
 			routerResult = res
 		}
-		if res.Target == "1.1.1.1" {
+		if res.Target == "8.8.8.8" {
 			wanResult = res
 		}
 	}
@@ -602,8 +597,8 @@ func (e *Engine) runDNSLoop() {
 	ticker := time.NewTicker(e.cfg.DNSInterval)
 	defer ticker.Stop()
 
-	domains := []string{"google.com", "wp.pl", "cloudflare.com"}
-	resolvers := []string{"system", "1.1.1.1", "8.8.8.8", "9.9.9.9", "208.67.222.222", "94.140.14.14"}
+	domains := []string{"google.com", "wp.pl", "github.com"}
+	resolvers := []string{"system", "8.8.8.8", "9.9.9.9", "208.67.222.222", "94.140.14.14"}
 
 	for {
 		select {
@@ -635,7 +630,7 @@ func (e *Engine) runHTTPLoop() {
 
 	urls := []string{
 		"https://www.google.com",
-		"https://1.1.1.1",
+		"https://dns.google",
 		"https://wp.pl",
 	}
 
@@ -773,7 +768,7 @@ func (e *Engine) RunFullAuditCycle(reason string) (*db.AuditRun, error) {
 	// =========================================================================
 	// KROK 1/5: Pomiar Ping RTT, Jitter, Straty pakietów i MOS (3 serie pomiarowe)
 	// =========================================================================
-	pingTargets := []string{"1.1.1.1", "8.8.8.8"}
+	pingTargets := []string{"8.8.8.8", "9.9.9.9"}
 	if e.cfg.RouterIP != "" {
 		pingTargets = append([]string{e.cfg.RouterIP}, pingTargets...)
 	}
@@ -841,12 +836,12 @@ func (e *Engine) RunFullAuditCycle(reason string) (*db.AuditRun, error) {
 	// =========================================================================
 	// KROK 2/5: Benchmark serwerów DNS (3 serie na każdy resolver)
 	// =========================================================================
-	dnsResolvers := []string{"system", "1.1.1.1", "8.8.8.8", "9.9.9.9", "208.67.222.222", "94.140.14.14"}
+	dnsResolvers := []string{"system", "8.8.8.8", "9.9.9.9", "208.67.222.222", "94.140.14.14"}
 	resolverDurations := make(map[string][]float64)
 
 	for iter := 1; iter <= 3; iter++ {
 		progressPct := 18 + (iter-1)*5
-		updateProgress(2, progressPct, fmt.Sprintf("Krok 2/5: Benchmark serwerów DNS - System vs Cloudflare vs Google vs Quad9 (Seria %d/3)...", iter))
+		updateProgress(2, progressPct, fmt.Sprintf("Krok 2/5: Benchmark serwerów DNS - System vs Google vs Quad9 vs OpenDNS (Seria %d/3)...", iter))
 
 		for _, r := range dnsResolvers {
 			dRes := RunDNSCheck("google.com", r)
@@ -886,8 +881,6 @@ func (e *Engine) RunFullAuditCycle(reason string) (*db.AuditRun, error) {
 	switch fastestDNS {
 	case "system":
 		audit.FastestDNS = "Dostawca ISP (System DNS)"
-	case "1.1.1.1":
-		audit.FastestDNS = "Cloudflare (1.1.1.1)"
 	case "8.8.8.8":
 		audit.FastestDNS = "Google DNS (8.8.8.8)"
 	case "9.9.9.9":
@@ -955,7 +948,7 @@ func (e *Engine) RunFullAuditCycle(reason string) (*db.AuditRun, error) {
 		progressPct := 71 + (iter-1)*4
 		updateProgress(4, progressPct, fmt.Sprintf("Krok 4/5: Test buforowania pod obciążeniem Bufferbloat (Seria %d/3)...", iter))
 
-		bbSample, err := e.bufferbloat.Run("1.1.1.1")
+		bbSample, err := e.bufferbloat.Run("8.8.8.8")
 		if err == nil && bbSample != nil {
 			_ = e.store.SaveBufferbloatSample(*bbSample)
 			totalIdleRtt += bbSample.IdleRtt

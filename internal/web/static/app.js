@@ -1,4 +1,4 @@
-// NetProbe NOC Cyber-Telemetry Engine v0.2
+// NetProbe NOC Cyber-Telemetry Engine v0.3
 let currentRange = '24h';
 let pingChart = null;
 let lossChart = null;
@@ -75,6 +75,13 @@ function setupEventListeners() {
   if (exportEventsBtn) {
     exportEventsBtn.addEventListener('click', () => {
       window.location.href = `/api/export/csv?range=14d`;
+    });
+  }
+
+  const exportEventsPdfBtn = document.getElementById('exportEventsPdfBtn');
+  if (exportEventsPdfBtn) {
+    exportEventsPdfBtn.addEventListener('click', () => {
+      window.location.href = `/api/export/pdf/events?class=${currentIncidentClass}&search=${encodeURIComponent(evtSearchQuery)}`;
     });
   }
 
@@ -268,7 +275,7 @@ function initCharts() {
       datasets: [
         { label: 'Router domowy', data: [], borderColor: '#10b981', backgroundColor: 'rgba(16, 185, 129, 0.05)', tension: 0.15, pointRadius: 0, pointHitRadius: 6, borderWidth: 2, spanGaps: true },
         { label: 'Najbliższy węzeł', data: [], borderColor: '#38bdf8', backgroundColor: 'rgba(56, 189, 248, 0.05)', tension: 0.15, pointRadius: 0, pointHitRadius: 6, borderWidth: 2, spanGaps: true },
-        { label: 'Internet (1.1.1.1)', data: [], borderColor: '#a855f7', backgroundColor: 'rgba(168, 85, 247, 0.05)', tension: 0.15, pointRadius: 0, pointHitRadius: 6, borderWidth: 2, spanGaps: true },
+        { label: 'Internet (8.8.8.8)', data: [], borderColor: '#a855f7', backgroundColor: 'rgba(168, 85, 247, 0.05)', tension: 0.15, pointRadius: 0, pointHitRadius: 6, borderWidth: 2, spanGaps: true },
         { label: 'Własne cele', data: [], borderColor: '#f59e0b', backgroundColor: 'rgba(245, 158, 11, 0.05)', tension: 0.15, pointRadius: 0, pointHitRadius: 6, borderWidth: 1.5, borderDash: [3, 3], spanGaps: true }
       ]
     },
@@ -680,7 +687,7 @@ async function fetchSeries() {
       } else if (p.target_type === 'custom') {
         entry.custom = p.avg_rtt;
         if (p.packet_loss > entry.loss) entry.loss = p.packet_loss;
-      } else if (p.target === '1.1.1.1') {
+      } else if (p.target === '8.8.8.8') {
         entry.dns = p.avg_rtt;
         latestWan = `${p.avg_rtt.toFixed(1)} ms`;
         if (p.packet_loss > entry.loss) entry.loss = p.packet_loss;
@@ -958,7 +965,7 @@ function updateMtrTargetSelect() {
   const currentVal = sel.value;
 
   const targets = new Set();
-  let defTarget = '1.1.1.1';
+  let defTarget = '8.8.8.8';
   if (cachedSettings && cachedSettings.settings && cachedSettings.settings.mtr_default_target) {
     defTarget = cachedSettings.settings.mtr_default_target;
   }
@@ -966,13 +973,12 @@ function updateMtrTargetSelect() {
 
   if (window.cachedTargetsList && Array.isArray(window.cachedTargetsList)) {
     window.cachedTargetsList.forEach(t => {
-      if (t.host && t.host !== '127.0.0.1' && t.host !== 'localhost') {
+      if (t.host && t.host !== '127.0.0.1' && t.host !== 'localhost' && t.host !== '1.1.1.1') {
         targets.add(t.host);
       }
     });
   }
 
-  targets.add('1.1.1.1');
   targets.add('8.8.8.8');
   targets.add('9.9.9.9');
   targets.add('208.67.222.222');
@@ -982,7 +988,6 @@ function updateMtrTargetSelect() {
   sel.innerHTML = Array.from(targets).map(t => {
     let lbl = t;
     if (t === defTarget) lbl = `${t} (Domyślny MTR)`;
-    else if (t === '1.1.1.1') lbl = `${t} (Cloudflare)`;
     else if (t === '8.8.8.8') lbl = `${t} (Google)`;
     else if (t === '9.9.9.9') lbl = `${t} (Quad9)`;
     else if (t === '208.67.222.222') lbl = `${t} (Cisco OpenDNS)`;
@@ -1274,7 +1279,7 @@ function openSettingsModal(isFirstRun = false) {
     document.getElementById('setSpeedThreshold').value = s.speed_threshold_percent || 70;
 
     const mtrTarget = document.getElementById('setMtrTarget');
-    if (mtrTarget) mtrTarget.value = s.mtr_default_target || '1.1.1.1';
+    if (mtrTarget) mtrTarget.value = s.mtr_default_target || '8.8.8.8';
     const autoMtr = document.getElementById('setAutoMtrMode');
     if (autoMtr) autoMtr.value = s.auto_mtr_mode || 'failed';
 
@@ -1306,7 +1311,7 @@ async function saveSettings(e) {
     ping_threshold_ms: document.getElementById('setPingThreshold').value,
     packet_loss_threshold_percent: document.getElementById('setLossThreshold').value,
     speed_threshold_percent: document.getElementById('setSpeedThreshold').value,
-    mtr_default_target: (document.getElementById('setMtrTarget') ? document.getElementById('setMtrTarget').value.trim() : '1.1.1.1') || '1.1.1.1',
+    mtr_default_target: (document.getElementById('setMtrTarget') ? document.getElementById('setMtrTarget').value.trim() : '8.8.8.8') || '8.8.8.8',
     auto_mtr_mode: (document.getElementById('setAutoMtrMode') ? document.getElementById('setAutoMtrMode').value : 'failed') || 'failed',
     is_configured: '1',
     data_retention_days: "14"
@@ -1382,7 +1387,7 @@ function initOrUpdateModalPing() {
       datasets: [
         { label: 'Router domowy', data: [], borderColor: '#10b981', backgroundColor: 'rgba(16, 185, 129, 0.05)', tension: 0.15, pointRadius: 1, borderWidth: 2, spanGaps: true },
         { label: 'Najbliższy węzeł', data: [], borderColor: '#38bdf8', backgroundColor: 'rgba(56, 189, 248, 0.05)', tension: 0.15, pointRadius: 1, borderWidth: 2, spanGaps: true },
-        { label: 'Internet (1.1.1.1)', data: [], borderColor: '#a855f7', backgroundColor: 'rgba(168, 85, 247, 0.05)', tension: 0.15, pointRadius: 1, borderWidth: 2, spanGaps: true },
+        { label: 'Internet (8.8.8.8)', data: [], borderColor: '#a855f7', backgroundColor: 'rgba(168, 85, 247, 0.05)', tension: 0.15, pointRadius: 1, borderWidth: 2, spanGaps: true },
         { label: 'Własne cele', data: [], borderColor: '#f59e0b', backgroundColor: 'rgba(245, 158, 11, 0.05)', tension: 0.15, pointRadius: 1, borderWidth: 2, spanGaps: true }
       ]
     },
@@ -1412,7 +1417,7 @@ function updateModalPingView() {
   points.forEach(p => {
     // Filter check
     if (activeModalFilter !== 'all') {
-      if (activeModalFilter === 'dns' && p.target !== '1.1.1.1' && p.target_type !== 'dns') return;
+      if (activeModalFilter === 'dns' && p.target !== '8.8.8.8' && p.target_type !== 'dns') return;
       if (activeModalFilter !== 'dns' && p.target_type !== activeModalFilter) return;
     }
 
@@ -1424,7 +1429,7 @@ function updateModalPingView() {
     if (p.target_type === 'router') e.router = p.avg_rtt;
     else if (p.target_type === 'nearest') e.nearest = p.avg_rtt;
     else if (p.target_type === 'custom') e.custom = p.avg_rtt;
-    else if (p.target === '1.1.1.1') e.dns = p.avg_rtt;
+    else if (p.target === '8.8.8.8') e.dns = p.avg_rtt;
     else if (p.target_type === 'dns' && e.dns === null) e.dns = p.avg_rtt;
 
     if (p.avg_rtt > 0) allValues.push(p.avg_rtt);
@@ -1645,7 +1650,7 @@ async function fetchDNSComparison() {
     if (!grid) return;
 
     if (!stats || stats.length === 0) {
-      grid.innerHTML = '<div class="matrix-empty" style="color: #94a3b8; padding: 2rem;">Trwa zbieranie próbek z resolverów DNS (system, 1.1.1.1, 8.8.8.8, 9.9.9.9)...</div>';
+      grid.innerHTML = '<div class="matrix-empty" style="color: #94a3b8; padding: 2rem;">Trwa zbieranie próbek z resolverów DNS (system, 8.8.8.8, 9.9.9.9, 208.67.222.222)...</div>';
       return;
     }
 
@@ -1719,7 +1724,7 @@ async function runMTR(target) {
       } else if (cachedSettings && cachedSettings.settings && cachedSettings.settings.mtr_default_target) {
         target = cachedSettings.settings.mtr_default_target;
       } else {
-        target = '1.1.1.1';
+        target = '8.8.8.8';
       }
     }
 

@@ -39,7 +39,7 @@ func (r *BufferbloatRunner) Run(pingTarget string) (*db.BufferbloatSample, error
 	defer r.mu.Unlock()
 
 	if pingTarget == "" {
-		pingTarget = "1.1.1.1"
+		pingTarget = "8.8.8.8"
 	}
 
 	log.Printf("[BUFFERBLOAT] Rozpoczynanie zaawansowanego testu opóźnień pod obciążeniem (cel pingu: %s)...", pingTarget)

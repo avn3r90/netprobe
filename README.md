@@ -1,4 +1,4 @@
-# ⚡ NetProbe v0.2 - Konsola Telemetrii i Diagnostyki Sieciowej NOC
+# ⚡ NetProbe v0.3 - Konsola Telemetrii i Diagnostyki Sieciowej NOC
 
 Zaawansowane narzędzie w **Go (Golang)** do ciągłego próbkowania sieci, monitorowania opóźnień (Ping), stabilności (Jitter, Packet Loss), przepustowości (Speedtest SLA), diagnostyki przeskoków (**MTR / Traceroute**) oraz dostępności usług (DNS, HTTP).
 
@@ -6,7 +6,21 @@ Zaprojektowane w stylistyce **NOC (Network Operations Center)** z interaktywną 
 
 ---
 
-## 🌟 Nowe możliwości w v0.2
+## 🌟 Nowe możliwości w v0.3
+
+1. **Dedykowany Raport PDF Rejestru Zdarzeń i Dziennika Awarii (`📄 RAPORT (PDF)`):**
+   - Bezpośredni eksport pełnego dziennika incydentów sieciowych z okna "Rejestr zdarzeń i awarii" do profesjonalnego wielostronicowego formatu PDF.
+   - Pełne respektowanie aktywnych filtrów wyszukiwania i klasyfikacji zdarzeń (Wszystkie, Awarie trwałe >1 min, Chwilowe dropy <1 min, Degradacje SLA).
+   - Zestawienie metryk KPI (Łączna liczba awarii, Czas niedostępności, Wskaźnik Uptime SLA) oraz kolorystyczna ocena incydentów.
+   - Prawny wniosek dowodowy do operatora telekomunikacyjnego (art. 104 Prawa Telekomunikacyjnego / Rozporządzenie PE i Rady UE 2015/2120).
+2. **Wycofanie adresu `1.1.1.1` ze stałych celów testowych:**
+   - Zastąpienie adresu `1.1.1.1` stabilniejszymi i reprezentatywnymi węzłami docelowymi: Google Public DNS (`8.8.8.8`) oraz Quad9 (`9.9.9.9`) w całej telemetrii ciągłej, rotacji Auto-MTR, badaniu Bufferbloat i topologii sieci.
+3. **Optymalizacja i Certyfikowane Testy:**
+   - Wersja 0.3 z pełnym pokryciem testami jednostkowymi, w tym generatorem raportów PDF zdarzeń `TestGenerateEventsReportPDF`.
+
+---
+
+## 🌟 Nowości wprowadzone w v0.2
 
 1. **Dynamiczne Statusy Kolorystyczne Kafelków Telemetrycznych (KPI Ribbon):**
    - 3-kolorowy inteligentny system klasyfikacji zdrowia łącza w czasie rzeczywistym:
@@ -47,7 +61,7 @@ Zaprojektowane w stylistyce **NOC (Network Operations Center)** z interaktywną 
    - Wskaźnik telemetryczny na żywo: `☀️ Tryb dzienny` / `🌙 Tryb nocny aktywny`.
 
 4. **Nowy Układ Diagnostyki Tras (MTR Hop-by-Hop Accordion):**
-   - Każde badanie trasy prezentowane w **1 zwięzłym wierszu podsumowania**: Data i godzina, Cel (np. 1.1.1.1), Powód testu, Liczba przeskoków oraz wynik (np. `✅ 0% STRAT` lub `⚠️ STRATA 20% NA HOP #3`).
+   - Każde badanie trasy prezentowane w **1 zwięzłym wierszu podsumowania**: Data i godzina, Cel (np. 8.8.8.8), Powód testu, Liczba przeskoków oraz wynik (np. `✅ 0% STRAT` lub `⚠️ STRATA 20% NA HOP #3`).
    - Kliknięcie wiersza rozwija pełną, czytelną tabelę przeskoków:
      - Numer przeskoku (Hop #)
      - Adres IP / Reverse DNS węzła
@@ -71,7 +85,7 @@ Zaprojektowane w stylistyce **NOC (Network Operations Center)** z interaktywną 
      - Dlaczego nocne testy dają najczystszy materiał dowodowy.
 
 7. **Interaktywna Topologia Łącza (Live Pipeline):**
-   - Ścieżka pakietu na żywo: `[Host]` ──► `[Router Domowy]` ──► `[Brama ISP]` ──► `[Świat (1.1.1.1)]`.
+   - Ścieżka pakietu na żywo: `[Host]` ──► `[Router Domowy]` ──► `[Brama ISP]` ──► `[Świat (8.8.8.8)]`.
    - Każdy węzeł prezentuje aktualny ping i stan diody LED.
 
 8. **Kalkulator SLA i Przepustowości Nominalnej:**
@@ -90,12 +104,13 @@ Zaprojektowane w stylistyce **NOC (Network Operations Center)** z interaktywną 
 
 10. **Inteligentna Rotacja MTR & Rozszerzona Pula Celów Referencyjnych:**
     - Automatyczne badania tras MTR (w cyklach 15-minutowych oraz przy awariach) rotują sekwencyjnie pomiędzy różnymi operatorami Tier-1.
-    - Zasada anty-powtórzeniowa: po zbadaniu `1.1.1.1` badane są co najmniej 3 inne niezależne węzły zanim cel powróci do `1.1.1.1`.
-    - Nowe wbudowane cele diagnostyczne:
+    - Zasada anty-powtórzeniowa: po zbadaniu `8.8.8.8` badane są co najmniej 3 inne niezależne węzły zanim cel powróci do `8.8.8.8`.
+    - Wbudowane cele diagnostyczne:
+      - **8.8.8.8** – Google Public DNS (AS15169)
+      - **9.9.9.9** – Quad9 DNS (AS19281)
       - **208.67.222.222** – Cisco OpenDNS (AS36692)
       - **94.140.14.14** – AdGuard DNS EU (AS39743)
       - **4.2.2.2** – Level3 / Lumen Global Transit (AS3356)
-      - Obok dotychczasowych: Cloudflare (1.1.1.1), Google (8.8.8.8) i Quad9 (9.9.9.9).
 
 11. **Retencja danych: 14 Dni (Zero Disk Bloat):**
     - Historia jest przechowywana przez maksymalnie 14 dni.
