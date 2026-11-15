@@ -1175,7 +1175,7 @@ function filterAndRenderEventsTable() {
         <td style="white-space:nowrap;">${classBadge}</td>
         <td class="mono" style="white-space:nowrap;">${durationStr}</td>
         <td style="white-space:nowrap;">
-          <span class="inc-cause-badge" style="${causeStyle}">
+          <span class="inc-cause-badge" style="${causeStyle} white-space:nowrap !important;">
             ${causeLabel}
           </span>
         </td>

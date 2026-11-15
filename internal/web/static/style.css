@@ -1486,7 +1486,8 @@ body.noc-theme {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  white-space: nowrap;
+  white-space: nowrap !important;
+  flex-shrink: 0;
   font-family: var(--mono-font);
   font-size: 0.62rem;
   font-weight: 800;
@@ -1519,7 +1520,8 @@ body.noc-theme {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  white-space: nowrap;
+  white-space: nowrap !important;
+  flex-shrink: 0;
   font-family: var(--mono-font);
   font-size: 0.62rem;
   font-weight: 700;
@@ -2164,7 +2166,7 @@ body.noc-theme {
 .events-table td:nth-child(4),
 .events-table td:nth-child(5),
 .events-table td:nth-child(7) {
-  white-space: nowrap;
+  white-space: nowrap !important;
 }
 
 .events-table tr:hover {
