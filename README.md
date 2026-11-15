@@ -1,0 +1,113 @@
+# ⚡ NetProbe v0.1 - Konsola Telemetrii i Diagnostyki Sieciowej NOC
+
+Zaawansowane narzędzie w **Go (Golang)** do ciągłego próbkowania sieci, monitorowania opóźnień (Ping), stabilności (Jitter, Packet Loss), przepustowości (Speedtest SLA), diagnostyki przeskoków (**MTR / Traceroute**) oraz dostępności usług (DNS, HTTP).
+
+Zaprojektowane w stylistyce **NOC (Network Operations Center)** z interaktywną topologią sieci w czasie rzeczywistym, kalkulatorem transferów SLA, pełnoekranową analizą zakładek i bazą **SQLite** (retencja 14 dni).
+
+---
+
+## 🌟 Nowe i kluczowe możliwości w v0.1
+
+1. **Certyfikowany Audyt Pełny (Metodyka: 3x Próba per Moduł) & Hub Historii:**
+   - Każdy test diagnostyczny (**Ping/Jitter/Loss, Benchmark DNS, Speedtest Download/Upload, Bufferbloat Grade A+..F, MTR Traceroute hop-by-hop, Wskaźnik VoIP MOS**) jest wykonywany w **3 niezależnych seriach pomiarowych**. Wyniki są uśredniane, co eliminuje chwilowe piki, zakłócenia buforów i daje materiał dowodowy o najwyższej wiarygodności technicznej i prawnej.
+   - Wszystkie parametry każdego cyklu są konsolidowane w dedykowanej tabeli `audit_runs`.
+   - **Centrum Historii Pomiarów (`📊 HISTORIA POMIARÓW`):** Zgrupowany, przejrzysty hub prezentujący historię wszystkich cykli z możliwością filtrowania (24h, 7 dni, 14 dni), agregatami wskaźników (średni download, realizacja SLA %, średni ping, średni MOS) oraz przyciskiem pobrania dedykowanego PDF-a dla każdego pomiaru.
+
+2. **Dwa Dedykowane Moduły Eksportu do PDF z Kolorowaną Oceną Jakości (Pure Go):**
+   - **Moduł 1 – Raport Audytu Zbiorczego (`📑 PEŁNY AUDYT + PDF`):**
+     - Wyzwala pełen wielopróbkowy zestaw testów diagnostycznych w 5 krokach (po 3 próby w każdym).
+     - Blokujący modal z animowanym paskiem postępu (0–100%) i statusem na żywo informującym o aktualnej serii (1/3, 2/3, 3/3).
+     - **Nowa, czytelna estetyka raportu technicznego (2 strony A4):**
+       - **Wyraziste kodowanie kolorystyczne:** Parametry zgodne z normą i SLA wytłuszczone na **zielono** (`[ ZGODNE Z UMOWĄ ]`), usterki i niedotrzymanie SLA na **czerwono** (`[ DEGRADACJA SLA ]`), a stany graniczne na **bursztynowo**.
+       - Rozróżnienie zrzucania pakietów ICMP (Rate Limiting) na routerach szkieletowych ISP od rzeczywistej utraty pakietów na węźle docelowym (koniec fałszywych alarmów awarii).
+       - Brak jakiegokolwiek nachodzenia tekstu – uporządkowane panele metryk, specyfikacja łącza i certyfikat UKE / UE 2015/2120.
+   - **Moduł 2 – Raport Reklamacyjny Historii 14 Dni (`📄 RAPORT (PDF)`):**
+     - Generuje gotowy dokument dowodowy do reklamacji u operatora (ISP) lub do Urzędu Komunikacji Elektronicznej (UKE).
+     - Zawiera zestawienie dostępności (Uptime SLA), sumaryczny czas przerw i awarii, tabelę cykli audytowych z kolorowymi odznakami statusu, rejestr awarii trwałych (>1 min) oraz gotowy formalny wniosek reklamacyjny powołujący się na art. 106 Prawa Telekomunikacyjnego oraz Rozporządzenie PE i Rady (UE) 2015/2120.
+
+3. **Konfigurowalne Próbkowanie i Wzmożony Tryb Nocny (Off-Peak):**
+   - **Próbkowanie dzienne:** wybór interwału: 1 min, 2 min, 3 min (zalecane) lub 5 min.
+   - **Wzmożone próbkowanie nocne:** zdefiniuj własne godziny (np. **23:00 – 07:00**), kiedy z sieci korzystasz mniej. W tym oknie NetProbe automatycznie zagęszcza próbkowanie (np. **co 1 minutę** lub 30 sekund), aby wyłapywać nocne prace konserwacyjne, restarty sesji i usterki operatora na nieobciążonym łączu.
+   - Wskaźnik telemetryczny na żywo: `☀️ Tryb dzienny` / `🌙 Tryb nocny aktywny`.
+
+4. **Nowy Układ Diagnostyki Tras (MTR Hop-by-Hop Accordion):**
+   - Każde badanie trasy prezentowane w **1 zwięzłym wierszu podsumowania**: Data i godzina, Cel (np. 1.1.1.1), Powód testu, Liczba przeskoków oraz wynik (np. `✅ 0% STRAT` lub `⚠️ STRATA 20% NA HOP #3`).
+   - Kliknięcie wiersza rozwija pełną, czytelną tabelę przeskoków:
+     - Numer przeskoku (Hop #)
+     - Adres IP / Reverse DNS węzła
+     - % utraty pakietów (kolorowany)
+     - Liczba wysłanych pakietów (Snt), Średni ping, Min, Max
+     - Rola i diagnoza węzła: *Router domowy (LAN)*, *Brama dostępowa ISP*, *Węzeł szkieletowy*, *Serwer docelowy*.
+
+5. **Przejrzysta Analiza Utraty Pakietów i Podział Incydentów:**
+   - **Wyjaśnienie wykresu strat:** Każda próbka bada wysłanie 3 pakietów ICMP Echo. Jeśli wykres wskazuje 100%, oznacza to brak odpowiedzi (Timeout) od badanego celu.
+   - **Podział Rejestru Zdarzeń:**
+     - **🔴 Awarie trwałe (> 1 min):** Usterki trwające dłużej niż 60 sekund – bezsporny dowód do zgłoszeń reklamacyjnych u operatora ISP.
+     - **⚡ Zdarzenia chwilowe (< 1 min):** Krótkie szpilki, mikro-przycięcia bufora i pojedyncze dropy pakietów.
+     - **📉 Spadek prędkości (SLA):** Odnotowany spadek transferu poniżej zdefiniowanego % umowy.
+
+6. **Wbudowana Pigułka Wiedzy & How-To:**
+   - Przycisk `📘 PIGUŁKA WIEDZY` w górnym pasku.
+   - Kompendium wiedzy dla użytkownika:
+     - Jak interpretować wskaźniki (Ping, Jitter, Packet Loss, Mbps vs MB/s).
+     - Jak czytać trasę MTR i zlokalizować, kto zawinił (LAN, ISP czy serwer gry/usługi).
+     - Jak przygotować formalną reklamację zgodnie z wytycznymi UKE i Prawem Telekomunikacyjnym.
+     - Dlaczego nocne testy dają najczystszy materiał dowodowy.
+
+7. **Interaktywna Topologia Łącza (Live Pipeline):**
+   - Ścieżka pakietu na żywo: `[Host]` ──► `[Router Domowy]` ──► `[Brama ISP]` ──► `[Świat (1.1.1.1)]`.
+   - Każdy węzeł prezentuje aktualny ping i stan diody LED.
+
+8. **Kalkulator SLA i Przepustowości Nominalnej:**
+   - Wpisujesz wartość ze swojej umowy (np. **600 Mbps**).
+   - System przelicza realną prędkość pobierania plików:
+     - Teoretyczny max: **75.0 MB/s**
+     - Praktyczny transfer (po odliczeniu narzutu TCP/IP): **~70.5 MB/s**
+     - Szacowany czas pobierania plików: 1 GB w ~15s, 10 GB w ~2.4 min, 50 GB w ~12 min.
+     - Próg degradacji: np. przy progu 70% Speedtest poniżej **420 Mbps** natychmiast rejestruje zdarzenie degradacji SLA.
+
+9. **Pełna Responsywność Urządzeń Mobilnych (Smartfony & Tablety):**
+   - Interfejs NOC automatycznie skaluje się do rozdzielczości smartfonów (od 360px), tabletów i ekranów dotykowych.
+   - Pionowy pipeline topologii połączenia z dedykowanymi łącznikami transmisyjnymi.
+   - Płynny 2-kolumnowy grid kafelków KPI, kafelkowy układ przycisków nagłówka oraz obsługa gestów przewijania w tabelach diagnostycznych (MTR, zdarzenia, audyty).
+   - Ochrona przed niepożądanym zoomem w iOS Safari (rozmiar pól 16px).
+
+10. **Inteligentna Rotacja MTR & Rozszerzona Pula Celów Referencyjnych:**
+    - Automatyczne badania tras MTR (w cyklach 15-minutowych oraz przy awariach) rotują sekwencyjnie pomiędzy różnymi operatorami Tier-1.
+    - Zasada anty-powtórzeniowa: po zbadaniu `1.1.1.1` badane są co najmniej 3 inne niezależne węzły zanim cel powróci do `1.1.1.1`.
+    - Nowe wbudowane cele diagnostyczne:
+      - **208.67.222.222** – Cisco OpenDNS (AS36692)
+      - **94.140.14.14** – AdGuard DNS EU (AS39743)
+      - **4.2.2.2** – Level3 / Lumen Global Transit (AS3356)
+      - Obok dotychczasowych: Cloudflare (1.1.1.1), Google (8.8.8.8) i Quad9 (9.9.9.9).
+
+11. **Retencja danych: 14 Dni (Zero Disk Bloat):**
+    - Historia jest przechowywana przez maksymalnie 14 dni.
+    - Starsze próbki są usuwane w tle, a plik WAL jest ucinany (`PRAGMA wal_checkpoint(TRUNCATE)`), by nie zapychać dysku SSD terminala.
+
+---
+
+## 🚀 Uruchomienie w Dockerze (Kompilacja ze źródeł)
+
+Wieloetapowy `Dockerfile` kompiluje statyczną binarkę Go wewnątrz kontenera i uruchamia ją na ultra-lekkim Alpine Linux:
+
+```bash
+docker compose up -d --build
+```
+
+Dostęp do panelu:
+👉 **[http://localhost:44555](http://localhost:44555)**
+
+---
+
+## 💻 Uruchomienie bezpośrednio na Linuxie / Terminalu
+
+```bash
+# Kompilacja ze źródeł:
+go build -ldflags="-s -w" -o netprobe ./cmd/netprobe
+
+# Uruchomienie (wymaga uprawnień do pakietów ICMP raw socket):
+sudo ./netprobe
+```
+
+Panel otworzy się na porcie **44555**.

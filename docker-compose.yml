@@ -1,0 +1,38 @@
+services:
+  netprobe:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: netprobe
+    restart: unless-stopped
+    ports:
+      - "44555:44555"
+    volumes:
+      # Baza SQLite i historia pomiarów będą zachowane na dysku gospodarza (retencja 14 dni)
+      - ./data:/data
+    environment:
+      - PORT=44555
+      # Adres IP Twojego routera domowego (np. 192.168.1.1 lub 192.168.50.1)
+      - ROUTER_IP=192.168.50.1
+      # Interwał próbkowania pingu (w sekundach)
+      - PING_INTERVAL_SEC=10
+      # Interwał testów DNS i HTTP (w sekundach)
+      - DNS_INTERVAL_SEC=60
+      - HTTP_INTERVAL_SEC=60
+      # Interwał automatycznego Speedtestu (w minutach; 0 = tylko na żądanie)
+      - SPEEDTEST_INTERVAL_MIN=240
+      # Czy automatycznie odpalać MTR przy wykryciu straty pakietów?
+      - AUTO_MTR_ON_LOSS=true
+      # Strefa czasowa dla wykresów i logów
+      - TZ=Europe/Warsaw
+    # Uprawnienia do wysyłania surowych pakietów ICMP i diagnostyki MTR
+    cap_add:
+      - NET_RAW
+      - NET_ADMIN
+    # Weryfikacja sprawności aplikacji i bazy danych przez Docker
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://127.0.0.1:44555/api/health || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s

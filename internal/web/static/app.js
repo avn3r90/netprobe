@@ -1,0 +1,2103 @@
+// NetProbe NOC Cyber-Telemetry Engine v0.1
+let currentRange = '24h';
+let pingChart = null;
+let lossChart = null;
+let speedChart = null;
+let modalPingChart = null;
+let modalLossChart = null;
+let modalSpeedChart = null;
+
+let cachedSeriesPoints = [];
+let cachedSummary = null;
+let cachedSettings = null;
+let activeModalFilter = 'all';
+let currentIncidentClass = 'all';
+let isSpeedtestRunning = false;
+let isBufferbloatRunning = false;
+let isAuditRunning = false;
+let currentAuditRange = '24h';
+let auditPollTimer = null;
+let cachedBufferbloat = null;
+let cachedDNSStats = [];
+let expandedMtrRuns = new Set();
+let cachedIncidents = [];
+let evtSearchQuery = '';
+
+document.addEventListener('DOMContentLoaded', () => {
+  initCharts();
+  setupEventListeners();
+  refreshAll();
+  
+  // Fast telemetry poll (5s)
+  setInterval(fetchStatus, 5000);
+  // Full series & charts refresh (15s)
+  setInterval(refreshAll, 15000);
+});
+
+function setupEventListeners() {
+  // Range Switch Pills
+  const pills = document.querySelectorAll('.pill-btn');
+  pills.forEach(pill => {
+    pill.addEventListener('click', () => {
+      pills.forEach(p => p.classList.remove('active'));
+      pill.classList.add('active');
+      currentRange = pill.dataset.range;
+      refreshAll();
+    });
+  });
+
+  // Action Buttons
+  document.getElementById('runSpeedtestBtn').addEventListener('click', runSpeedtest);
+  document.getElementById('runMtrBtn').addEventListener('click', () => {
+    const sel = document.getElementById('mtrTargetSelect');
+    runMTR(sel ? sel.value : '');
+  });
+
+  const secMtrBtn = document.getElementById('sectionRunMtrBtn');
+  if (secMtrBtn) {
+    secMtrBtn.addEventListener('click', () => {
+      const sel = document.getElementById('mtrTargetSelect');
+      runMTR(sel ? sel.value : '');
+    });
+  }
+
+  // Events / Incidents Ledger Buttons
+  const eventsBtn = document.getElementById('openEventsBtn');
+  if (eventsBtn) eventsBtn.addEventListener('click', () => openModal('modalEvents'));
+
+  const quickEventsBtn = document.getElementById('quickOpenEventsBtn');
+  if (quickEventsBtn) quickEventsBtn.addEventListener('click', () => openModal('modalEvents'));
+
+  const sideEventsBtn = document.getElementById('sideOpenEventsBtn');
+  if (sideEventsBtn) sideEventsBtn.addEventListener('click', () => openModal('modalEvents'));
+
+  const exportEventsBtn = document.getElementById('exportEventsBtn');
+  if (exportEventsBtn) {
+    exportEventsBtn.addEventListener('click', () => {
+      window.location.href = `/api/export/csv?range=14d`;
+    });
+  }
+
+  const evtSearch = document.getElementById('evtSearchInput');
+  if (evtSearch) {
+    evtSearch.addEventListener('input', (e) => {
+      evtSearchQuery = e.target.value.trim();
+      filterAndRenderEventsTable();
+    });
+  }
+
+  const bbBtn = document.getElementById('runBufferbloatBtn');
+  if (bbBtn) bbBtn.addEventListener('click', runBufferbloat);
+  const bbModalBtn = document.getElementById('bbModalRunBtn');
+  if (bbModalBtn) bbModalBtn.addEventListener('click', runBufferbloat);
+
+  // KPI Ribbon Cells - click to open corresponding analytics/history modal
+  const pingCell = document.getElementById('ribbonPingCell');
+  if (pingCell) pingCell.addEventListener('click', () => openModal('modalPing'));
+
+  const jitterCell = document.getElementById('ribbonJitterCell');
+  if (jitterCell) jitterCell.addEventListener('click', () => openModal('modalPing'));
+
+  const lossCell = document.getElementById('ribbonLossCell');
+  if (lossCell) lossCell.addEventListener('click', () => openModal('modalLoss'));
+
+  const speedCell = document.getElementById('ribbonSpeedCell');
+  if (speedCell) speedCell.addEventListener('click', () => openModal('modalSpeed'));
+
+  const dnsCell = document.getElementById('ribbonDnsCell');
+  if (dnsCell) dnsCell.addEventListener('click', () => openModal('modalDNS'));
+
+  const mosCell = document.getElementById('ribbonMosCell');
+  if (mosCell) mosCell.addEventListener('click', () => openModal('modalPing'));
+
+  const bbCell = document.getElementById('ribbonBufferbloatCell');
+  if (bbCell) bbCell.addEventListener('click', () => openModal('modalBufferbloat'));
+
+  document.getElementById('exportCsvBtn').addEventListener('click', () => {
+    window.location.href = `/api/export/csv?range=${currentRange}`;
+  });
+  document.getElementById('refreshGeoBtn').addEventListener('click', refreshGeo);
+  document.getElementById('addTargetForm').addEventListener('submit', addTarget);
+
+  // Knowledge Base Modal
+  const kbBtn = document.getElementById('openKnowledgeBtn');
+  if (kbBtn) {
+    kbBtn.addEventListener('click', () => openModal('modalKnowledge'));
+  }
+
+  // Incident Filter Tabs
+  document.querySelectorAll('.inc-tab-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('.inc-tab-btn').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      currentIncidentClass = btn.dataset.class || 'all';
+      fetchIncidents();
+    });
+  });
+
+  // Settings Modal Open / Close
+  document.getElementById('openSettingsBtn').addEventListener('click', openSettingsModal);
+  document.getElementById('settingsForm').addEventListener('submit', saveSettings);
+  document.getElementById('setNominalDown').addEventListener('input', updateCalcLivePreview);
+
+  // Audit & PDF Export Buttons
+  const runAuditBtn = document.getElementById('btnRunFullAudit');
+  if (runAuditBtn) runAuditBtn.addEventListener('click', runFullAudit);
+
+  const openAuditHistBtn = document.getElementById('btnOpenAuditHistory');
+  if (openAuditHistBtn) openAuditHistBtn.addEventListener('click', openAuditHistoryModal);
+
+  const expHistPdfBtn = document.getElementById('btnExportHistoryPdf');
+  if (expHistPdfBtn) expHistPdfBtn.addEventListener('click', exportHistoryPDF);
+
+  const histDownloadBtn = document.getElementById('historyDownloadPdfBtn');
+  if (histDownloadBtn) histDownloadBtn.addEventListener('click', exportHistoryPDF);
+
+  const auditDismiss = document.getElementById('auditDismissBtn');
+  if (auditDismiss) auditDismiss.addEventListener('click', () => closeModal('modalAuditProgress'));
+
+  const auditRefresh = document.getElementById('auditRefreshBtn');
+  if (auditRefresh) auditRefresh.addEventListener('click', () => fetchAuditHistory(currentAuditRange));
+
+  // Audit History Range Tabs
+  document.querySelectorAll('[data-audit-range]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('[data-audit-range]').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      currentAuditRange = btn.dataset.auditRange;
+      fetchAuditHistory(currentAuditRange);
+    });
+  });
+
+  // Modal Expand Buttons (⛶ PEŁNY WIDOK)
+  document.querySelectorAll('.btn-expand').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const modalId = btn.dataset.modal;
+      openModal(modalId);
+    });
+  });
+
+  // Modal Close buttons & Backdrop clicks
+  document.querySelectorAll('[data-close]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      closeModal(btn.dataset.close);
+    });
+  });
+  document.querySelectorAll('.modal-overlay').forEach(overlay => {
+    let isMouseDownDirectlyOnOverlay = false;
+
+    // Track where mousedown initiated to prevent closing when user selects text inside the modal and drags mouse outside
+    overlay.addEventListener('mousedown', (e) => {
+      isMouseDownDirectlyOnOverlay = (e.target === overlay);
+    });
+
+    overlay.addEventListener('click', (e) => {
+      if (e.target === overlay && isMouseDownDirectlyOnOverlay) {
+        if (overlay.classList.contains('modal-blocking') && isAuditRunning) {
+          return; // Do not dismiss while test is actively running!
+        }
+        closeModal(overlay.id);
+      }
+      isMouseDownDirectlyOnOverlay = false;
+    });
+  });
+
+  // Modal Ping Target Filter Chips
+  document.querySelectorAll('#pingTargetFilterBar .chip-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('#pingTargetFilterBar .chip-btn').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      activeModalFilter = btn.dataset.filter;
+      updateModalPingView();
+    });
+  });
+
+  // Custom MTR Trigger in Modal
+  document.getElementById('modalRunMtrBtn').addEventListener('click', () => {
+    const target = document.getElementById('modalMtrTargetInput').value.trim();
+    if (target) {
+      triggerCustomMTR(target);
+    }
+  });
+}
+
+// -------------------------------------------------------------------
+// High-Tech Industrial Chart.js Setup
+// -------------------------------------------------------------------
+function initCharts() {
+  const chartOptionsBase = {
+    responsive: true,
+    maintainAspectRatio: false,
+    spanGaps: true,
+    color: '#808a9d',
+    interaction: {
+      mode: 'index',
+      intersect: false,
+    },
+    scales: {
+      x: {
+        grid: { color: 'rgba(255, 255, 255, 0.03)' },
+        ticks: { color: '#64748b', font: { family: 'ui-monospace, monospace', size: 10 }, maxTicksLimit: 12 }
+      },
+      y: {
+        grid: { color: 'rgba(255, 255, 255, 0.04)' },
+        ticks: { color: '#808a9d', font: { family: 'ui-monospace, monospace', size: 11 } }
+      }
+    },
+    plugins: {
+      legend: { display: false },
+      tooltip: {
+        backgroundColor: '#111318',
+        borderColor: '#20242e',
+        borderWidth: 1,
+        titleColor: '#ffffff',
+        titleFont: { family: 'ui-monospace, monospace', size: 11 },
+        bodyColor: '#cbd5e1',
+        bodyFont: { family: 'ui-monospace, monospace', size: 11 },
+        padding: 10
+      }
+    }
+  };
+
+  // 1. Master Ping Latency Canvas
+  const ctxPing = document.getElementById('pingChart').getContext('2d');
+  pingChart = new Chart(ctxPing, {
+    type: 'line',
+    data: {
+      labels: [],
+      datasets: [
+        { label: 'Router domowy', data: [], borderColor: '#10b981', backgroundColor: 'rgba(16, 185, 129, 0.05)', tension: 0.15, pointRadius: 0, pointHitRadius: 6, borderWidth: 2, spanGaps: true },
+        { label: 'Najbliższy węzeł', data: [], borderColor: '#38bdf8', backgroundColor: 'rgba(56, 189, 248, 0.05)', tension: 0.15, pointRadius: 0, pointHitRadius: 6, borderWidth: 2, spanGaps: true },
+        { label: 'Internet (1.1.1.1)', data: [], borderColor: '#a855f7', backgroundColor: 'rgba(168, 85, 247, 0.05)', tension: 0.15, pointRadius: 0, pointHitRadius: 6, borderWidth: 2, spanGaps: true },
+        { label: 'Własne cele', data: [], borderColor: '#f59e0b', backgroundColor: 'rgba(245, 158, 11, 0.05)', tension: 0.15, pointRadius: 0, pointHitRadius: 6, borderWidth: 1.5, borderDash: [3, 3], spanGaps: true }
+      ]
+    },
+    options: {
+      ...chartOptionsBase,
+      scales: {
+        ...chartOptionsBase.scales,
+        y: {
+          ...chartOptionsBase.scales.y,
+          title: { display: true, text: 'RTT [ms]', color: '#64748b', font: { family: 'ui-monospace, monospace' } },
+          beginAtZero: true
+        }
+      }
+    }
+  });
+
+  // 2. Packet Loss Bar Chart
+  const ctxLoss = document.getElementById('lossChart').getContext('2d');
+  lossChart = new Chart(ctxLoss, {
+    type: 'bar',
+    data: {
+      labels: [],
+      datasets: [{ label: 'Utrata pakietów (%)', data: [], backgroundColor: '#ef4444', borderRadius: 2 }]
+    },
+    options: {
+      ...chartOptionsBase,
+      plugins: {
+        ...chartOptionsBase.plugins,
+        tooltip: {
+          callbacks: {
+            label: function(context) {
+              const val = context.parsed.y;
+              if (val === 100) return 'Utrata: 100% (Brak odpowiedzi ICMP / Timeout)';
+              return `Utrata: ${val.toFixed(1)}% pakietów`;
+            },
+            afterLabel: function(context) {
+              return 'Próba: 3 pakiety echo wysłane do węzła';
+            }
+          }
+        }
+      },
+      scales: {
+        ...chartOptionsBase.scales,
+        y: {
+          ...chartOptionsBase.scales.y,
+          title: { display: true, text: 'Loss %', color: '#64748b', font: { family: 'ui-monospace, monospace' } },
+          min: 0,
+          max: 100
+        }
+      }
+    }
+  });
+
+  // 3. Speedtest Throughput Chart
+  const ctxSpeed = document.getElementById('speedChart').getContext('2d');
+  speedChart = new Chart(ctxSpeed, {
+    type: 'bar',
+    data: {
+      labels: [],
+      datasets: [
+        { label: 'Download (Mbps)', data: [], backgroundColor: '#3b82f6', borderRadius: 3 },
+        { label: 'Upload (Mbps)', data: [], backgroundColor: '#8b5cf6', borderRadius: 3 }
+      ]
+    },
+    options: {
+      ...chartOptionsBase,
+      scales: {
+        ...chartOptionsBase.scales,
+        y: {
+          ...chartOptionsBase.scales.y,
+          title: { display: true, text: 'Mbps', color: '#64748b', font: { family: 'ui-monospace, monospace' } },
+          beginAtZero: true
+        }
+      }
+    }
+  });
+}
+
+// -------------------------------------------------------------------
+// Refresh Master Orchestrator
+// -------------------------------------------------------------------
+async function refreshAll() {
+  document.getElementById('lastUpdated').innerText = `AKTUALIZACJA: ${new Date().toLocaleTimeString('pl-PL')}`;
+  await Promise.all([
+    fetchStatus(),
+    fetchSummary(),
+    fetchSeries(),
+    fetchSpeedtests(),
+    fetchIncidents(),
+    fetchMTR(),
+    fetchTargets(),
+    fetchSettings(),
+    fetchBufferbloatHistory(),
+    fetchDNSComparison()
+  ]);
+}
+
+// 1. Telemetry Status & Visual Topology
+async function fetchStatus() {
+  try {
+    const res = await fetch('/api/status');
+    const data = await res.json();
+
+    const statusTag = document.getElementById('globalStatusTag');
+    const statusText = document.getElementById('globalStatusText');
+    const banner = document.getElementById('incidentBanner');
+
+    if (data.status === 'ONLINE') {
+      statusTag.className = 'global-status-tag';
+      statusText.innerText = 'STAN: POŁĄCZENIE OPTYMALNE';
+      banner.classList.add('hidden');
+    } else if (data.status === 'OUTAGE') {
+      statusTag.className = 'global-status-tag metric-err';
+      statusText.innerText = 'STAN: AWARIA POŁĄCZENIA';
+      banner.classList.remove('hidden');
+    } else {
+      statusTag.className = 'global-status-tag metric-warn';
+      statusText.innerText = `STAN: ${data.status} (DEGRADACJA)`;
+      banner.classList.remove('hidden');
+    }
+
+    if (data.active_incident) {
+      document.getElementById('incidentTitle').innerText = `ZAKŁÓCENIE: ${data.active_incident.incident_type}`;
+      document.getElementById('incidentDesc').innerText = data.active_incident.description;
+      document.getElementById('incidentCauseBadge').innerText = 
+        data.active_incident.root_cause === 'ISP_WAN' ? 'AWARIA PO STRONIE ISP' : 'PROBLEM W SIECI LOKALNEJ / WI-FI';
+    }
+
+    const geo = data.geo || {};
+    if (geo.public_ip) {
+      document.getElementById('geoIP').innerText = geo.public_ip;
+      document.getElementById('geoISP').innerText = geo.isp || 'Dostawca ISP';
+      let nodeDist = geo.nearest_distance_km ? ` (~${geo.nearest_distance_km.toFixed(0)} km)` : '';
+      document.getElementById('geoNode').innerText = `${geo.nearest_server || 'Warszawa'}${nodeDist}`;
+      document.getElementById('topoIspName').innerText = `${geo.isp || 'ISP'} (${geo.city || 'Warszawa'})`;
+    }
+
+    if (data.router_ip) {
+      document.getElementById('topoRouterIP').innerText = data.router_ip;
+    }
+
+    // Sampling telemetry pill & footer status
+    if (data.sampling) {
+      const pill = document.getElementById('samplingPill');
+      const pillDot = document.getElementById('samplingPillDot');
+      const pillText = document.getElementById('samplingPillText');
+      if (pill && pillDot && pillText) {
+        if (data.sampling.is_night_mode) {
+          pill.classList.add('night-mode');
+          pillDot.innerText = '🌙';
+          pillText.innerText = `Noc (${data.sampling.night_start_hour}:00-${data.sampling.night_end_hour}:00): co ${formatIntervalDesc(data.sampling.night_interval_sec)}`;
+        } else {
+          pill.classList.remove('night-mode');
+          pillDot.innerText = '☀️';
+          pillText.innerText = `Dzień: co ${formatIntervalDesc(data.sampling.day_interval_sec)}`;
+        }
+      }
+      const footerDaemon = document.getElementById('daemonStatusText');
+      if (footerDaemon) {
+        footerDaemon.innerText = `NETPROBE // ${data.sampling.status_text.toUpperCase()} // RETENCJA: 14 DNI`;
+      }
+    }
+
+    isSpeedtestRunning = data.speedtest_running;
+    const stBtn = document.getElementById('runSpeedtestBtn');
+    if (isSpeedtestRunning) {
+      stBtn.disabled = true;
+      stBtn.innerHTML = '<span class="btn-dot pulse-blue"></span> TEST W TOKU...';
+    } else {
+      stBtn.disabled = false;
+      stBtn.innerHTML = '<span class="btn-dot pulse-blue"></span> TEST PRĘDKOŚCI';
+    }
+
+    // Bufferbloat button status sync
+    isBufferbloatRunning = data.bufferbloat_running;
+    const bbBtn = document.getElementById('runBufferbloatBtn');
+    const bbModalBtn = document.getElementById('bbModalRunBtn');
+    if (isBufferbloatRunning) {
+      if (bbBtn) {
+        bbBtn.disabled = true;
+        bbBtn.innerHTML = '<span class="btn-dot pulse-purple"></span> TEST W TOKU...';
+      }
+      if (bbModalBtn) {
+        bbModalBtn.disabled = true;
+        bbModalBtn.innerText = 'TEST W TOKU (PROSIMY CZEKAĆ)...';
+      }
+    } else {
+      if (bbBtn) {
+        bbBtn.disabled = false;
+        bbBtn.innerHTML = '<span class="btn-dot pulse-purple"></span> BUFFERBLOAT';
+      }
+      if (bbModalBtn) {
+        bbModalBtn.disabled = false;
+        bbModalBtn.innerText = '▶ URUCHOM TEST BUFFERBLOAT';
+      }
+    }
+
+    // Full Audit button status sync
+    const auditBtn = document.getElementById('btnRunFullAudit');
+    if (data.audit_running) {
+      if (auditBtn) {
+        auditBtn.disabled = true;
+        auditBtn.innerText = '📑 AUDYT W TOKU...';
+      }
+    } else {
+      if (auditBtn) {
+        auditBtn.disabled = false;
+        auditBtn.innerText = '📑 PEŁNY AUDYT + PDF';
+      }
+    }
+  } catch (err) {
+    console.error('Fetch status error:', err);
+  }
+}
+
+// 2. Summary KPI Ribbon
+async function fetchSummary() {
+  try {
+    const res = await fetch(`/api/summary?range=${currentRange}`);
+    cachedSummary = await res.json();
+    const data = cachedSummary;
+
+    document.getElementById('kpiAvgPing').innerText = `${data.avg_ping_ms.toFixed(1)} ms`;
+    document.getElementById('kpiPingDetail').innerText = `min: ${data.min_ping_ms.toFixed(1)} / max: ${data.max_ping_ms.toFixed(1)} ms`;
+    document.getElementById('kpiAvgJitter').innerText = `±${data.avg_jitter_ms.toFixed(1)} ms`;
+    document.getElementById('kpiPacketLoss').innerText = `${data.avg_packet_loss.toFixed(2)}%`;
+    document.getElementById('kpiUptime').innerText = `Uptime: ${data.uptime_percent.toFixed(2)}% (${data.outage_incidents} awarii)`;
+    document.getElementById('kpiDNS').innerText = `${data.avg_dns_duration_ms.toFixed(1)} ms`;
+
+    // MOS VoIP & Gaming Score (ITU-T G.107)
+    if (data.mos_score !== undefined) {
+      const mosEl = document.getElementById('kpiMos');
+      const mosQualEl = document.getElementById('kpiMosQuality');
+      if (mosEl) mosEl.innerText = `${data.mos_score.toFixed(1)} / 4.5`;
+      if (mosQualEl) mosQualEl.innerText = `Klasa: ${data.mos_quality || 'Obliczanie...'}`;
+    }
+
+    // Latest Bufferbloat Sample in KPI Ribbon
+    if (data.latest_bufferbloat) {
+      const bb = data.latest_bufferbloat;
+      const gradeEl = document.getElementById('kpiBufferbloatGrade');
+      const deltaEl = document.getElementById('kpiBufferbloatDelta');
+      if (gradeEl) {
+        gradeEl.innerText = bb.grade;
+        gradeEl.className = `grade-badge-sm grade-${bb.grade.toLowerCase().replace('+', '-plus')}`;
+      }
+      if (deltaEl) {
+        deltaEl.innerText = `+${bb.download_delta.toFixed(1)} ms`;
+      }
+    }
+
+    // Modal loss metrics sync
+    document.getElementById('modalAvgLoss').innerText = `${data.avg_packet_loss.toFixed(2)}%`;
+    document.getElementById('modalLossDowntime').innerText = `${data.total_outage_seconds}s (${formatDuration(data.total_outage_seconds)})`;
+    document.getElementById('modalLossIncidents').innerText = `${data.outage_incidents} zdarzeń`;
+    document.getElementById('modalLossUptime').innerText = `${data.uptime_percent.toFixed(2)}%`;
+
+    if (data.latest_speedtest) {
+      const st = data.latest_speedtest;
+      document.getElementById('kpiSpeed').innerText = `↓${st.download_mbps.toFixed(0)} / ↑${st.upload_mbps.toFixed(0)} Mbps`;
+    } else {
+      document.getElementById('kpiSpeed').innerText = `↓-- / ↑--`;
+    }
+
+    updateRibbonHealth();
+  } catch (err) {
+    console.error('Fetch summary error:', err);
+  }
+}
+
+// 2b. Dynamic Ribbon Health Status Coloring (Good = Green, Warn = Yellow, Bad = Red)
+function updateRibbonHealth() {
+  if (!cachedSummary) return;
+  const data = cachedSummary;
+
+  // 1. ŚR. OPÓŹNIENIE (Ping / RTT)
+  // Dobry: <= 25 ms, Ostrzeżenie: 25 - 60 ms, Zły/Krytyczny: > 60 ms
+  if (data.total_samples > 0 || data.avg_ping_ms > 0) {
+    if (data.avg_ping_ms <= 25.0) {
+      setRibbonStatus('ribbonPingCell', 'good');
+    } else if (data.avg_ping_ms <= 60.0) {
+      setRibbonStatus('ribbonPingCell', 'warn');
+    } else {
+      setRibbonStatus('ribbonPingCell', 'bad');
+    }
+  }
+
+  // 2. JITTER (ZMIENNOŚĆ OPÓŹNIEŃ)
+  // Dobry: <= 3.0 ms, Ostrzeżenie: 3.0 - 8.0 ms, Zły/Krytyczny: > 8.0 ms
+  if (data.total_samples > 0 || data.avg_jitter_ms > 0) {
+    if (data.avg_jitter_ms <= 3.0) {
+      setRibbonStatus('ribbonJitterCell', 'good');
+    } else if (data.avg_jitter_ms <= 8.0) {
+      setRibbonStatus('ribbonJitterCell', 'warn');
+    } else {
+      setRibbonStatus('ribbonJitterCell', 'bad');
+    }
+  }
+
+  // 3. UTRATA PAKIETÓW (PACKET LOSS & UPTIME)
+  // Dobry: loss < 0.5% oraz uptime >= 99.5%
+  // Ostrzeżenie: loss <= 2.0% oraz uptime >= 98.0%
+  // Zły: loss > 2.0% lub uptime < 98.0%
+  if (data.total_samples > 0) {
+    if (data.avg_packet_loss < 0.5 && data.uptime_percent >= 99.5) {
+      setRibbonStatus('ribbonLossCell', 'good');
+    } else if (data.avg_packet_loss <= 2.0 && data.uptime_percent >= 98.0) {
+      setRibbonStatus('ribbonLossCell', 'warn');
+    } else {
+      setRibbonStatus('ribbonLossCell', 'bad');
+    }
+  }
+
+  // 4. PRZEPUSTOWOŚĆ (SLA)
+  // Realizacja umowy: Dobry >= 85%, Ostrzeżenie 70% - 84.9%, Zły < 70% (naruszenie SLA wg UKE)
+  if (data.latest_speedtest && cachedSettings) {
+    const nomDown = cachedSettings.nominal_download_mbps || 300;
+    const pct = (data.latest_speedtest.download_mbps / nomDown) * 100.0;
+    if (pct >= 85.0) {
+      setRibbonStatus('ribbonSpeedCell', 'good');
+    } else if (pct >= 70.0) {
+      setRibbonStatus('ribbonSpeedCell', 'warn');
+    } else {
+      setRibbonStatus('ribbonSpeedCell', 'bad');
+    }
+  }
+
+  // 5. RESOLV DNS (CZAS ODPOWIEDZI RESOLVERA)
+  // Dobry: <= 25 ms, Ostrzeżenie: 25 - 60 ms, Zły: > 60 ms
+  if (data.avg_dns_duration_ms > 0) {
+    if (data.avg_dns_duration_ms <= 25.0) {
+      setRibbonStatus('ribbonDnsCell', 'good');
+    } else if (data.avg_dns_duration_ms <= 60.0) {
+      setRibbonStatus('ribbonDnsCell', 'warn');
+    } else {
+      setRibbonStatus('ribbonDnsCell', 'bad');
+    }
+  }
+
+  // 6. JAKOŚĆ MOS (VOIP/GRY wg ITU-T G.107, skala 1.0 - 4.5)
+  // Dobry: >= 4.2 (Krystaliczna/Idealna), Ostrzeżenie: 3.8 - 4.19 (Dobra/Średnia), Zły: < 3.8 (Pogorszona/Zrywanie)
+  if (data.mos_score !== undefined && data.mos_score > 0) {
+    if (data.mos_score >= 4.2) {
+      setRibbonStatus('ribbonMosCell', 'good');
+    } else if (data.mos_score >= 3.8) {
+      setRibbonStatus('ribbonMosCell', 'warn');
+    } else {
+      setRibbonStatus('ribbonMosCell', 'bad');
+    }
+  }
+
+  // 7. BUFFERBLOAT GRADE (OPÓŹNIENIE POD OBCIĄŻENIEM)
+  // Dobry: A+, A, B, Ostrzeżenie: C, Zły: D, F
+  if (data.latest_bufferbloat && data.latest_bufferbloat.grade) {
+    const g = data.latest_bufferbloat.grade.toUpperCase();
+    if (g.startsWith('A') || g.startsWith('B')) {
+      setRibbonStatus('ribbonBufferbloatCell', 'good');
+    } else if (g.startsWith('C')) {
+      setRibbonStatus('ribbonBufferbloatCell', 'warn');
+    } else {
+      setRibbonStatus('ribbonBufferbloatCell', 'bad');
+    }
+  }
+}
+
+function setRibbonStatus(elementId, status) {
+  const el = document.getElementById(elementId);
+  if (!el) return;
+  el.classList.remove('kpi-good', 'kpi-warn', 'kpi-bad');
+  if (status === 'good') el.classList.add('kpi-good');
+  else if (status === 'warn') el.classList.add('kpi-warn');
+  else if (status === 'bad') el.classList.add('kpi-bad');
+}
+
+// 3. Telemetry Series
+async function fetchSeries() {
+  try {
+    const res = await fetch(`/api/series?range=${currentRange}`);
+    cachedSeriesPoints = await res.json();
+    const points = cachedSeriesPoints;
+
+    if (!points || points.length === 0) {
+      pingChart.data.labels = [];
+      pingChart.data.datasets.forEach(d => d.data = []);
+      pingChart.update();
+      lossChart.data.labels = [];
+      lossChart.data.datasets[0].data = [];
+      lossChart.update();
+      return;
+    }
+
+    const timeMap = new Map();
+    let latestRouter = '--';
+    let latestNearest = '--';
+    let latestWan = '--';
+
+    points.forEach(p => {
+      const t = formatTime(p.time);
+      if (!timeMap.has(t)) {
+        timeMap.set(t, { router: null, nearest: null, dns: null, custom: null, loss: 0 });
+      }
+      const entry = timeMap.get(t);
+      if (p.target_type === 'router') {
+        entry.router = p.avg_rtt;
+        latestRouter = `${p.avg_rtt.toFixed(1)} ms`;
+      } else if (p.target_type === 'nearest') {
+        entry.nearest = p.avg_rtt;
+        latestNearest = `${p.avg_rtt.toFixed(1)} ms`;
+      } else if (p.target_type === 'custom') {
+        entry.custom = p.avg_rtt;
+        if (p.packet_loss > entry.loss) entry.loss = p.packet_loss;
+      } else if (p.target === '1.1.1.1') {
+        entry.dns = p.avg_rtt;
+        latestWan = `${p.avg_rtt.toFixed(1)} ms`;
+        if (p.packet_loss > entry.loss) entry.loss = p.packet_loss;
+      } else if (p.target_type === 'dns' && entry.dns === null) {
+        entry.dns = p.avg_rtt;
+        latestWan = `${p.avg_rtt.toFixed(1)} ms`;
+        if (p.packet_loss > entry.loss) entry.loss = p.packet_loss;
+      }
+    });
+
+    document.getElementById('topoRouterPing').innerText = latestRouter;
+    document.getElementById('topoNearestPing').innerText = latestNearest;
+    document.getElementById('topoWanPing').innerText = latestWan;
+
+    const labels = Array.from(timeMap.keys());
+    const routerData = [];
+    const nearestData = [];
+    const dnsData = [];
+    const customData = [];
+    const lossData = [];
+
+    labels.forEach(t => {
+      const e = timeMap.get(t);
+      routerData.push(e.router);
+      nearestData.push(e.nearest);
+      dnsData.push(e.dns);
+      customData.push(e.custom);
+      lossData.push(e.loss);
+    });
+
+    pingChart.data.labels = labels;
+    pingChart.data.datasets[0].data = routerData;
+    pingChart.data.datasets[1].data = nearestData;
+    pingChart.data.datasets[2].data = dnsData;
+    pingChart.data.datasets[3].data = customData;
+    pingChart.update();
+
+    lossChart.data.labels = labels;
+    lossChart.data.datasets[0].data = lossData;
+    lossChart.update();
+  } catch (err) {
+    console.error('Fetch series error:', err);
+  }
+}
+
+// 4. Speedtests history
+async function fetchSpeedtests() {
+  try {
+    const res = await fetch(`/api/speedtests?range=${currentRange}`);
+    const tests = await res.json();
+
+    if (!tests || tests.length === 0) {
+      speedChart.data.labels = [];
+      speedChart.data.datasets[0].data = [];
+      speedChart.data.datasets[1].data = [];
+      speedChart.update();
+      return;
+    }
+
+    const labels = tests.map(t => formatTime(t.timestamp));
+    const dl = tests.map(t => t.download_mbps);
+    const ul = tests.map(t => t.upload_mbps);
+
+    speedChart.data.labels = labels;
+    speedChart.data.datasets[0].data = dl;
+    speedChart.data.datasets[1].data = ul;
+    speedChart.update();
+  } catch (err) {
+    console.error('Fetch speedtests error:', err);
+  }
+}
+
+// 5. MTR Route Diagnostics Matrix
+async function fetchMTR() {
+  try {
+    const res = await fetch('/api/mtr?limit=10');
+    const runs = await res.json();
+    const container = document.getElementById('mtrRunsList');
+    const modalTbody = document.getElementById('modalMtrTableBody');
+    const summarySpan = document.getElementById('mtrSummaryText');
+
+    if (!runs || runs.length === 0) {
+      if (container) container.innerHTML = '<div class="matrix-empty">Brak danych MTR. Użyj przycisku „TRASA MTR”.</div>';
+      if (modalTbody) modalTbody.innerHTML = '<tr><td colspan="8" class="matrix-empty">Brak danych MTR. Wpisz cel powyżej i uruchom MTR.</td></tr>';
+      return;
+    }
+
+    if (summarySpan) {
+      summarySpan.innerText = `Zarejestrowano ${runs.length} analiz tras // Kliknij wiersz, aby rozwinąć`;
+    }
+
+    if (container) {
+      container.innerHTML = runs.map((run, idx) => {
+        const timeStr = new Date(run.timestamp).toLocaleTimeString('pl-PL');
+        const dateStr = new Date(run.timestamp).toLocaleDateString('pl-PL', { day: '2-digit', month: '2-digit' });
+        const hopsCount = run.hops ? run.hops.length : 0;
+
+        let maxLoss = 0;
+        let worstHopNum = 0;
+        let avgFinalRtt = 0;
+
+        if (run.hops && run.hops.length > 0) {
+          const finalHop = run.hops[run.hops.length - 1];
+          avgFinalRtt = finalHop.avg_rtt;
+
+          run.hops.forEach(h => {
+            if (h.loss_percent > maxLoss) {
+              maxLoss = h.loss_percent;
+              worstHopNum = h.hop_num;
+            }
+          });
+        }
+
+        let statusBadge = '';
+        if (maxLoss >= 15) {
+          statusBadge = `<span class="mtr-sum-status badge-loss-bad">⚠️ STRATA ${maxLoss.toFixed(0)}% (Hop #${worstHopNum})</span>`;
+        } else if (maxLoss > 0) {
+          statusBadge = `<span class="mtr-sum-status" style="background:rgba(245,158,11,0.15);color:#f59e0b;border:1px solid rgba(245,158,11,0.3);">⚡ STRATA ${maxLoss.toFixed(1)}%</span>`;
+        } else {
+          statusBadge = `<span class="mtr-sum-status badge-loss-ok">✅ 0% STRAT (Śr. ${avgFinalRtt > 0 ? avgFinalRtt.toFixed(1) + ' ms' : '--'})</span>`;
+        }
+
+        const hopsHtml = (run.hops && run.hops.length > 0) 
+          ? run.hops.map(h => {
+              const lossClass = h.loss_percent > 10 ? 'badge-loss-bad' : 'badge-loss-ok';
+              let diag = 'Węzeł pośredni';
+              if (h.hop_num === 1) diag = '🏠 Router domowy (LAN)';
+              else if (h.hop_num <= 3) diag = '🏢 Brama dostępowa ISP';
+              else if (h.hop_num === run.hops.length) diag = '🎯 Cel docelowy';
+
+              return `
+                <tr>
+                  <td><strong style="color: #38bdf8;">#${String(h.hop_num).padStart(2, '0')}</strong></td>
+                  <td style="color: #f1f5f9; font-weight: 500;">${h.host || h.ip || '*'}</td>
+                  <td class="${lossClass}">${h.loss_percent.toFixed(1)}%</td>
+                  <td style="color: #808a9d;">${h.sent || 3}</td>
+                  <td style="color: #10b981; font-weight: 700;">${h.avg_rtt > 0 ? h.avg_rtt.toFixed(1) + ' ms' : '*'}</td>
+                  <td style="color: #808a9d;">${h.best_rtt > 0 ? h.best_rtt.toFixed(1) + ' ms' : '*'}</td>
+                  <td style="color: #808a9d;">${h.worst_rtt > 0 ? h.worst_rtt.toFixed(1) + ' ms' : '*'}</td>
+                  <td style="color: #94a3b8; font-size: 0.72rem;">${diag}</td>
+                </tr>
+              `;
+            }).join('')
+          : '<tr><td colspan="8" class="matrix-empty">Brak szczegółów przeskoków.</td></tr>';
+
+        // Use user's expanded state - DO NOT auto-expand on periodic refreshes
+        const isExpanded = expandedMtrRuns.has(run.id);
+        const isOpen = isExpanded ? 'open' : '';
+        const isHidden = isExpanded ? '' : 'hidden';
+
+        return `
+          <div class="mtr-accordion-card ${isOpen}" id="mtrCard_${run.id}">
+            <div class="mtr-row-summary" onclick="toggleMtrCard(${run.id})">
+              <div class="mtr-sum-left">
+                <span class="mtr-toggle-arrow">▸</span>
+                <span class="mtr-sum-time mono">${dateStr} ${timeStr}</span>
+                <span class="mtr-sum-target mono">CEL: ${run.target}</span>
+                <span class="mtr-sum-trigger">${run.trigger_reason || 'Pomiar trasy'}</span>
+              </div>
+              <div class="mtr-sum-right">
+                <span class="mtr-sum-hops mono">${hopsCount} przeskoków</span>
+                ${statusBadge}
+              </div>
+            </div>
+            <div class="mtr-row-details ${isHidden}" id="mtrDetails_${run.id}">
+              <div class="matrix-table-wrap">
+                <table class="matrix-table">
+                  <thead>
+                    <tr>
+                      <th style="width: 50px;">HOP</th>
+                      <th>HOST / BRAMA SIECIOWA</th>
+                      <th style="width: 85px;">STRATA %</th>
+                      <th style="width: 60px;">SNT</th>
+                      <th style="width: 85px;">ŚR. PING</th>
+                      <th style="width: 75px;">MIN</th>
+                      <th style="width: 75px;">MAX</th>
+                      <th>DIAGNOZA WĘZŁA</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    ${hopsHtml}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    if (modalTbody && runs.length > 0 && runs[0].hops) {
+      modalTbody.innerHTML = runs[0].hops.map(h => {
+        const lossClass = h.loss_percent > 10 ? 'badge-loss-bad' : 'badge-loss-ok';
+        let diag = '<span style="color:#10b981;">Stabilny</span>';
+        if (h.loss_percent > 10) diag = '<span style="color:#ef4444;font-weight:700;">Gubienie pakietów</span>';
+        else if (h.avg_rtt > 50) diag = '<span style="color:#f59e0b;">Zwiększone opóźnienie</span>';
+
+        return `
+          <tr>
+            <td><strong style="color: #38bdf8;">#${String(h.hop_num).padStart(2, '0')}</strong></td>
+            <td style="color: #f1f5f9; font-weight: 600;">${h.host || h.ip || '*'}</td>
+            <td class="${lossClass}">${h.loss_percent.toFixed(1)}%</td>
+            <td style="color: #808a9d;">${h.sent || 3}</td>
+            <td style="color: #10b981; font-weight: 700;">${h.avg_rtt > 0 ? h.avg_rtt.toFixed(1) + ' ms' : '*'}</td>
+            <td style="color: #808a9d;">${h.best_rtt > 0 ? h.best_rtt.toFixed(1) + ' ms' : '*'}</td>
+            <td style="color: #808a9d;">${h.worst_rtt > 0 ? h.worst_rtt.toFixed(1) + ' ms' : '*'}</td>
+            <td>${diag}</td>
+          </tr>
+        `;
+      }).join('');
+    }
+  } catch (err) {
+    console.error('Fetch MTR error:', err);
+  }
+}
+
+function toggleMtrCard(id) {
+  if (expandedMtrRuns.has(id)) {
+    expandedMtrRuns.delete(id);
+  } else {
+    expandedMtrRuns.add(id);
+  }
+  const card = document.getElementById(`mtrCard_${id}`);
+  const details = document.getElementById(`mtrDetails_${id}`);
+  if (!card || !details) return;
+  card.classList.toggle('open');
+  details.classList.toggle('hidden');
+}
+
+// 6. Target Switchboard with Checkbox Toggles
+async function fetchTargets() {
+  try {
+    const res = await fetch('/api/targets');
+    const targets = await res.json();
+    window.cachedTargetsList = targets || [];
+    updateMtrTargetSelect();
+    const container = document.getElementById('targetsList');
+    const countEl = document.getElementById('targetsCount');
+
+    if (!targets || targets.length === 0) {
+      container.innerHTML = '<div class="matrix-empty">Brak celów</div>';
+      countEl.innerText = '0';
+      return;
+    }
+
+    countEl.innerText = String(targets.length);
+
+    container.innerHTML = targets.map(t => {
+      const isChecked = t.enabled ? 'checked' : '';
+      const badge = t.builtin 
+        ? '<span class="switch-tag-builtin">ZALECANY</span>' 
+        : `<button class="btn-remove-target" onclick="deleteTarget(${t.id})" title="Usuń ten cel">✕</button>`;
+
+      return `
+        <div class="switch-item">
+          <div style="display: flex; align-items: center;">
+            <input type="checkbox" class="target-check-toggle" ${isChecked} onchange="toggleTarget(${t.id || 0}, '${t.host}', ${t.builtin}, this.checked)" title="Włącz lub wyłącz ten cel z próbkowania">
+            <div class="switch-left">
+              <span class="switch-host">${t.host}</span>
+              <span class="switch-label">${t.label || ''}</span>
+            </div>
+          </div>
+          ${badge}
+        </div>
+      `;
+    }).join('');
+  } catch (err) {
+    console.error('Fetch targets error:', err);
+  }
+}
+
+function updateMtrTargetSelect() {
+  const sel = document.getElementById('mtrTargetSelect');
+  if (!sel) return;
+  const currentVal = sel.value;
+
+  const targets = new Set();
+  let defTarget = '1.1.1.1';
+  if (cachedSettings && cachedSettings.settings && cachedSettings.settings.mtr_default_target) {
+    defTarget = cachedSettings.settings.mtr_default_target;
+  }
+  targets.add(defTarget);
+
+  if (window.cachedTargetsList && Array.isArray(window.cachedTargetsList)) {
+    window.cachedTargetsList.forEach(t => {
+      if (t.host && t.host !== '127.0.0.1' && t.host !== 'localhost') {
+        targets.add(t.host);
+      }
+    });
+  }
+
+  targets.add('1.1.1.1');
+  targets.add('8.8.8.8');
+  targets.add('9.9.9.9');
+  targets.add('208.67.222.222');
+  targets.add('94.140.14.14');
+  targets.add('4.2.2.2');
+
+  sel.innerHTML = Array.from(targets).map(t => {
+    let lbl = t;
+    if (t === defTarget) lbl = `${t} (Domyślny MTR)`;
+    else if (t === '1.1.1.1') lbl = `${t} (Cloudflare)`;
+    else if (t === '8.8.8.8') lbl = `${t} (Google)`;
+    else if (t === '9.9.9.9') lbl = `${t} (Quad9)`;
+    else if (t === '208.67.222.222') lbl = `${t} (Cisco OpenDNS)`;
+    else if (t === '94.140.14.14') lbl = `${t} (AdGuard DNS)`;
+    else if (t === '4.2.2.2') lbl = `${t} (Level3/Lumen Transit)`;
+    return `<option value="${t}">${lbl}</option>`;
+  }).join('');
+
+  if (currentVal && targets.has(currentVal)) {
+    sel.value = currentVal;
+  } else {
+    sel.value = defTarget;
+  }
+}
+
+async function toggleTarget(id, host, builtin, enabled) {
+  try {
+    await fetch('/api/targets/toggle', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id, host, builtin, enabled })
+    });
+  } catch (err) {
+    console.error('Toggle target error:', err);
+  }
+}
+
+// 7. Incidents Ledger (High-Contrast Diagnostic View)
+async function fetchIncidents() {
+  try {
+    const res = await fetch(`/api/incidents?limit=100&class=${currentIncidentClass}`);
+    const incidents = await res.json();
+    cachedIncidents = incidents || [];
+
+    let total = cachedIncidents.length;
+    let persistentCount = 0;
+    let transientCount = 0;
+    let slaCount = 0;
+    let totalDowntimeSec = 0;
+
+    cachedIncidents.forEach(inc => {
+      const isPersistent = inc.incident_class === 'PERSISTENT' || inc.duration_seconds >= 60;
+      const isSla = inc.incident_type === 'SPEED_DEGRADATION';
+      if (isSla) {
+        slaCount++;
+      } else if (isPersistent) {
+        persistentCount++;
+      } else {
+        transientCount++;
+      }
+      totalDowntimeSec += (inc.duration_seconds || 0);
+    });
+
+    // 1. Header Button Badge
+    const headerBadge = document.getElementById('eventsBadge');
+    if (headerBadge) {
+      headerBadge.innerText = String(total);
+      if (total === 0) {
+        headerBadge.classList.add('zero');
+      } else {
+        headerBadge.classList.remove('zero');
+      }
+    }
+
+    // 2. Side Panel Quick Overview Card
+    const sidePersistent = document.getElementById('sideEvtPersistent');
+    if (sidePersistent) sidePersistent.innerText = String(persistentCount);
+    const sideTransient = document.getElementById('sideEvtTransient');
+    if (sideTransient) sideTransient.innerText = String(transientCount);
+    const sideSla = document.getElementById('sideEvtSla');
+    if (sideSla) sideSla.innerText = String(slaCount);
+    const sideTotal = document.getElementById('sideEvtTotal');
+    if (sideTotal) sideTotal.innerText = String(total);
+
+    const sideRecentBox = document.getElementById('sideRecentIncidentBox');
+    if (sideRecentBox) {
+      const activeInc = cachedIncidents.find(i => i.is_active);
+      if (activeInc) {
+        sideRecentBox.innerHTML = `<span style="color:#ef4444; font-weight:700;">🔴 TRWA: ${activeInc.incident_type}</span><div style="font-size:0.68rem; color:#fca5a5; margin-top:2px;">${formatRelativeTime(activeInc.start_time)} (${formatDuration(activeInc.duration_seconds)})</div>`;
+      } else if (cachedIncidents.length > 0) {
+        const last = cachedIncidents[0];
+        const isPers = last.incident_class === 'PERSISTENT' || last.duration_seconds >= 60;
+        const color = isPers ? '#ef4444' : '#f59e0b';
+        sideRecentBox.innerHTML = `<span>Ostatnie: <strong style="color:${color};">${last.incident_type}</strong></span><div style="font-size:0.68rem; color:#94a3b8; margin-top:2px;">${formatRelativeTime(last.start_time)} (${formatDuration(last.duration_seconds)})</div>`;
+      } else {
+        sideRecentBox.innerHTML = `<span style="color:#10b981;">✓ Brak zarejestrowanych zakłóceń</span>`;
+      }
+    }
+
+    // 3. Modal Summary Statistics
+    const mTotal = document.getElementById('evtTotalCount');
+    if (mTotal) mTotal.innerText = String(total);
+    const mPers = document.getElementById('evtPersistentCount');
+    if (mPers) mPers.innerText = String(persistentCount);
+    const mTrans = document.getElementById('evtTransientCount');
+    if (mTrans) mTrans.innerText = String(transientCount);
+    const mSla = document.getElementById('evtSlaCount');
+    if (mSla) mSla.innerText = String(slaCount);
+    const mDown = document.getElementById('evtTotalDowntime');
+    if (mDown) mDown.innerText = formatDuration(totalDowntimeSec);
+
+    // 4. Render Table in Modal
+    filterAndRenderEventsTable();
+
+  } catch (err) {
+    console.error('Fetch incidents error:', err);
+  }
+}
+
+function filterAndRenderEventsTable() {
+  const tbody = document.getElementById('eventsTableBody');
+  if (!tbody) return;
+
+  let filtered = cachedIncidents;
+  if (evtSearchQuery) {
+    const q = evtSearchQuery.toLowerCase();
+    filtered = filtered.filter(i => 
+      (i.incident_type && i.incident_type.toLowerCase().includes(q)) ||
+      (i.description && i.description.toLowerCase().includes(q)) ||
+      (i.root_cause && i.root_cause.toLowerCase().includes(q)) ||
+      (i.incident_class && i.incident_class.toLowerCase().includes(q))
+    );
+  }
+
+  if (filtered.length === 0) {
+    tbody.innerHTML = '<tr><td colspan="7" class="text-center text-muted" style="padding:2.5rem; font-size:0.85rem;">✓ Brak zarejestrowanych zdarzeń spełniających wybrane kryteria.</td></tr>';
+    return;
+  }
+
+  tbody.innerHTML = filtered.map(inc => {
+    const dt = new Date(inc.start_time);
+    const dateStr = dt.toLocaleDateString('pl-PL', { day: '2-digit', month: '2-digit' });
+    const timeStr = dt.toLocaleTimeString('pl-PL', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+    const relTime = formatRelativeTime(inc.start_time);
+
+    const isPersistent = inc.incident_class === 'PERSISTENT' || inc.duration_seconds >= 60;
+    const isSla = inc.incident_type === 'SPEED_DEGRADATION';
+
+    let classBadge = '';
+    if (isSla) {
+      classBadge = '<span class="inc-card-badge badge-sla">📉 SLA SPADEK</span>';
+    } else if (isPersistent) {
+      classBadge = '<span class="inc-card-badge badge-persistent">🔴 TRWAŁA (&gt;1m)</span>';
+    } else {
+      classBadge = '<span class="inc-card-badge badge-transient">⚡ CHWILOWA</span>';
+    }
+
+    let typeIcon = '⚠️';
+    if (inc.incident_type === 'OUTAGE') typeIcon = '🚫';
+    else if (inc.incident_type === 'PACKET_LOSS') typeIcon = '📉';
+    else if (inc.incident_type === 'HIGH_LATENCY') typeIcon = '⏳';
+    else if (inc.incident_type === 'SPEED_DEGRADATION') typeIcon = '⚡';
+
+    const durationStr = inc.is_active 
+      ? '<strong style="color:#ef4444; animation:pulse-alert 1.5s infinite; white-space:nowrap; display:inline-block;">TRWA TERAZ</strong>' 
+      : `<span style="white-space:nowrap;">${formatDuration(inc.duration_seconds)}</span>`;
+
+    let causeLabel = 'AWARIA ISP (WAN)';
+    let causeStyle = 'background:rgba(239,68,68,0.12); color:#fca5a5; border:1px solid rgba(239,68,68,0.3);';
+    if (inc.root_cause === 'LOCAL_ROUTER') {
+      causeLabel = 'SIEĆ LOKALNA / ROUTER';
+      causeStyle = 'background:rgba(6,182,212,0.12); color:#38bdf8; border:1px solid rgba(6,182,212,0.3);';
+    } else if (inc.root_cause === 'DNS_SERVER') {
+      causeLabel = 'RESOLVER DNS';
+      causeStyle = 'background:rgba(168,85,247,0.12); color:#c084fc; border:1px solid rgba(168,85,247,0.3);';
+    }
+
+    const statusBadge = inc.is_active
+      ? '<span class="badge-active-evt">AKTYWNA</span>'
+      : '<span class="badge-resolved-evt">ROZWIĄZANA</span>';
+
+    const rowClass = inc.is_active ? 'active-incident-row' : '';
+
+    return `
+      <tr class="${rowClass}">
+        <td class="mono" style="white-space:nowrap;">
+          <div style="font-weight:700; color:#f1f5f9;">${dateStr} ${timeStr}</div>
+          <div style="font-size:0.68rem; color:#808a9d;">${relTime}</div>
+        </td>
+        <td style="white-space:nowrap;">
+          <span style="font-weight:700; color:#ffffff; display:inline-flex; align-items:center; gap:0.35rem; white-space:nowrap;">
+            <span>${typeIcon}</span> ${inc.incident_type}
+          </span>
+        </td>
+        <td style="white-space:nowrap;">${classBadge}</td>
+        <td class="mono" style="white-space:nowrap;">${durationStr}</td>
+        <td style="white-space:nowrap;">
+          <span class="inc-cause-badge" style="${causeStyle}">
+            ${causeLabel}
+          </span>
+        </td>
+        <td style="color:#cbd5e1; font-size:0.75rem;">${inc.description}</td>
+        <td style="text-align:center; white-space:nowrap;">${statusBadge}</td>
+      </tr>
+    `;
+  }).join('');
+}
+
+// 8. Settings & SLA Fetch & Live Calculator
+async function fetchSettings() {
+  try {
+    const res = await fetch('/api/settings');
+    cachedSettings = await res.json();
+    const s = cachedSettings.settings || {};
+    updateMtrTargetSelect();
+
+    const nomDown = cachedSettings.nominal_download_mbps || 300;
+    const nomUp = cachedSettings.nominal_upload_mbps || 50;
+
+    document.getElementById('kpiSpeedDetail').innerText = `Umowa: ${nomDown} / ${nomUp} Mbps`;
+    document.getElementById('testModeBadge').innerText = (s.test_mode === 'selected' ? 'TYLKO WYBRANE' : 'WSZYSTKIE CELE');
+
+    // Update Modal Speed elements
+    document.getElementById('slaNominalDown').innerText = `z deklarowanych ${nomDown} Mbps`;
+    document.getElementById('slaNominalUp').innerText = `z deklarowanych ${nomUp} Mbps`;
+    document.getElementById('calcTheoMBs').innerText = `${cachedSettings.theoretical_max_download_mbs.toFixed(1)} MB/s`;
+    document.getElementById('calcRealMBs').innerText = `${cachedSettings.practical_max_download_mbs.toFixed(1)} MB/s`;
+
+    document.getElementById('calcTime1GB').innerText = formatSeconds(cachedSettings.transfer_time_1gb_sec);
+    document.getElementById('calcTime10GB').innerText = formatSeconds(cachedSettings.transfer_time_10gb_sec);
+    document.getElementById('calcTime50GB').innerText = formatSeconds(cachedSettings.transfer_time_10gb_sec * 5);
+    document.getElementById('calcTime100GB').innerText = formatSeconds(cachedSettings.transfer_time_10gb_sec * 10);
+
+    // Latest Speedtest Achievement %
+    if (cachedSummary && cachedSummary.latest_speedtest) {
+      const st = cachedSummary.latest_speedtest;
+      document.getElementById('slaMeasuredDown').innerText = `${st.download_mbps.toFixed(1)} Mbps`;
+      document.getElementById('slaMeasuredUp').innerText = `${st.upload_mbps.toFixed(1)} Mbps`;
+
+      const pct = (st.download_mbps / nomDown) * 100.0;
+      const badge = document.getElementById('slaRealizationBadge');
+      badge.innerText = `REALIZACJA: ${pct.toFixed(1)}% KONTRAKTU`;
+      if (pct >= 85) {
+        badge.style.background = 'rgba(16, 185, 129, 0.15)';
+        badge.style.color = '#10b981';
+      } else if (pct >= 60) {
+        badge.style.background = 'rgba(245, 158, 11, 0.15)';
+        badge.style.color = '#f59e0b';
+      } else {
+        badge.style.background = 'rgba(239, 68, 68, 0.2)';
+        badge.style.color = '#ef4444';
+      }
+    }
+    updateRibbonHealth();
+
+    // Auto-open settings modal on first run if not configured yet
+    const isConfigured = s.is_configured === '1' || localStorage.getItem('netprobe_configured') === '1';
+    if (!isConfigured && !window._firstRunPromptShown) {
+      window._firstRunPromptShown = true;
+      setTimeout(() => {
+        openSettingsModal(true);
+      }, 400);
+    }
+  } catch (err) {
+    console.error('Fetch settings error:', err);
+  }
+}
+
+function openSettingsModal(isFirstRun = false) {
+  const banner = document.getElementById('firstRunWelcomeBanner');
+  if (banner) {
+    if (isFirstRun) {
+      banner.classList.remove('hidden');
+    } else {
+      banner.classList.add('hidden');
+    }
+  }
+
+  if (cachedSettings && cachedSettings.settings) {
+    const s = cachedSettings.settings;
+    document.getElementById('setNominalDown').value = s.nominal_download_mbps || 300;
+    document.getElementById('setNominalUp').value = s.nominal_upload_mbps || 50;
+    document.getElementById('setPingInterval').value = s.ping_interval_sec || 180;
+    const auditInt = document.getElementById('setAuditInterval');
+    if (auditInt) auditInt.value = s.audit_interval_min || 15;
+    document.getElementById('setTestMode').value = s.test_mode || 'all';
+
+    const nightCheck = document.getElementById('setNightEnabled');
+    if (nightCheck) nightCheck.checked = (s.night_sampling_enabled !== '0');
+    const nStart = document.getElementById('setNightStartHour');
+    if (nStart) nStart.value = s.night_start_hour || 23;
+    const nEnd = document.getElementById('setNightEndHour');
+    if (nEnd) nEnd.value = s.night_end_hour || 7;
+    const nInt = document.getElementById('setNightInterval');
+    if (nInt) nInt.value = s.night_interval_sec || 60;
+
+    document.getElementById('setPingThreshold').value = s.ping_threshold_ms || 60;
+    document.getElementById('setLossThreshold').value = s.packet_loss_threshold_percent || 5;
+    document.getElementById('setSpeedThreshold').value = s.speed_threshold_percent || 70;
+
+    const mtrTarget = document.getElementById('setMtrTarget');
+    if (mtrTarget) mtrTarget.value = s.mtr_default_target || '1.1.1.1';
+    const autoMtr = document.getElementById('setAutoMtrMode');
+    if (autoMtr) autoMtr.value = s.auto_mtr_mode || 'failed';
+
+    updateCalcLivePreview();
+  }
+  openModal('modalSettings');
+}
+
+function updateCalcLivePreview() {
+  const down = parseFloat(document.getElementById('setNominalDown').value) || 300;
+  const realMBs = (down * 0.94) / 8.0;
+  const time1GB = 1024.0 / realMBs;
+  document.getElementById('calcPreviewText').innerText = 
+    `Maksymalny transfer: ~${realMBs.toFixed(1)} MB/s (plik 1 GB w ~${formatSeconds(time1GB)})`;
+}
+
+async function saveSettings(e) {
+  e.preventDefault();
+  const payload = {
+    nominal_download_mbps: document.getElementById('setNominalDown').value,
+    nominal_upload_mbps: document.getElementById('setNominalUp').value,
+    ping_interval_sec: document.getElementById('setPingInterval').value,
+    audit_interval_min: document.getElementById('setAuditInterval') ? document.getElementById('setAuditInterval').value : '15',
+    night_sampling_enabled: document.getElementById('setNightEnabled').checked ? '1' : '0',
+    night_start_hour: document.getElementById('setNightStartHour').value,
+    night_end_hour: document.getElementById('setNightEndHour').value,
+    night_interval_sec: document.getElementById('setNightInterval').value,
+    test_mode: document.getElementById('setTestMode').value,
+    ping_threshold_ms: document.getElementById('setPingThreshold').value,
+    packet_loss_threshold_percent: document.getElementById('setLossThreshold').value,
+    speed_threshold_percent: document.getElementById('setSpeedThreshold').value,
+    mtr_default_target: (document.getElementById('setMtrTarget') ? document.getElementById('setMtrTarget').value.trim() : '1.1.1.1') || '1.1.1.1',
+    auto_mtr_mode: (document.getElementById('setAutoMtrMode') ? document.getElementById('setAutoMtrMode').value : 'failed') || 'failed',
+    is_configured: '1',
+    data_retention_days: "14"
+  };
+
+  try {
+    const res = await fetch('/api/settings', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    if (res.ok) {
+      localStorage.setItem('netprobe_configured', '1');
+      closeModal('modalSettings');
+      await fetchSettings();
+      await fetchStatus();
+      await fetchTargets();
+      alert('Ustawienia i progi SLA zapisane pomyślnie.');
+    } else {
+      alert('Błąd zapisywania ustawień');
+    }
+  } catch (err) {
+    alert('Błąd sieciowy przy zapisywaniu ustawień');
+  }
+}
+
+// -------------------------------------------------------------------
+// Modal Open / Close & High-Res Views
+// -------------------------------------------------------------------
+function openModal(id) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  el.classList.remove('hidden');
+
+  if (id === 'modalPing') {
+    setTimeout(initOrUpdateModalPing, 50);
+  } else if (id === 'modalLoss') {
+    setTimeout(initOrUpdateModalLoss, 50);
+  } else if (id === 'modalSpeed') {
+    setTimeout(initOrUpdateModalSpeed, 50);
+  } else if (id === 'modalBufferbloat') {
+    fetchBufferbloatHistory();
+  } else if (id === 'modalDNS') {
+    fetchDNSComparison();
+  } else if (id === 'modalEvents') {
+    fetchIncidents();
+  }
+}
+
+function closeModal(id) {
+  const el = document.getElementById(id);
+  if (el) {
+    if (el.classList.contains('modal-blocking') && isAuditRunning) {
+      return;
+    }
+    el.classList.add('hidden');
+    if (id === 'modalSettings') {
+      localStorage.setItem('netprobe_configured', '1');
+    }
+  }
+}
+
+function initOrUpdateModalPing() {
+  const ctx = document.getElementById('modalPingCanvas').getContext('2d');
+  if (modalPingChart) {
+    modalPingChart.destroy();
+  }
+
+  modalPingChart = new Chart(ctx, {
+    type: 'line',
+    data: {
+      labels: [],
+      datasets: [
+        { label: 'Router domowy', data: [], borderColor: '#10b981', backgroundColor: 'rgba(16, 185, 129, 0.05)', tension: 0.15, pointRadius: 1, borderWidth: 2, spanGaps: true },
+        { label: 'Najbliższy węzeł', data: [], borderColor: '#38bdf8', backgroundColor: 'rgba(56, 189, 248, 0.05)', tension: 0.15, pointRadius: 1, borderWidth: 2, spanGaps: true },
+        { label: 'Internet (1.1.1.1)', data: [], borderColor: '#a855f7', backgroundColor: 'rgba(168, 85, 247, 0.05)', tension: 0.15, pointRadius: 1, borderWidth: 2, spanGaps: true },
+        { label: 'Własne cele', data: [], borderColor: '#f59e0b', backgroundColor: 'rgba(245, 158, 11, 0.05)', tension: 0.15, pointRadius: 1, borderWidth: 2, spanGaps: true }
+      ]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      scales: {
+        x: { grid: { color: 'rgba(255,255,255,0.03)' }, ticks: { color: '#808a9d', font: { family: 'ui-monospace, monospace' } } },
+        y: { grid: { color: 'rgba(255,255,255,0.04)' }, ticks: { color: '#808a9d', font: { family: 'ui-monospace, monospace' } }, beginAtZero: true }
+      },
+      plugins: {
+        legend: { display: true, labels: { color: '#e2e8f0', font: { family: 'ui-monospace, monospace', size: 11 } } }
+      }
+    }
+  });
+
+  updateModalPingView();
+}
+
+function updateModalPingView() {
+  if (!modalPingChart || !cachedSeriesPoints || cachedSeriesPoints.length === 0) return;
+
+  const points = cachedSeriesPoints;
+  const timeMap = new Map();
+  const allValues = [];
+
+  points.forEach(p => {
+    // Filter check
+    if (activeModalFilter !== 'all') {
+      if (activeModalFilter === 'dns' && p.target !== '1.1.1.1' && p.target_type !== 'dns') return;
+      if (activeModalFilter !== 'dns' && p.target_type !== activeModalFilter) return;
+    }
+
+    const t = formatTime(p.time);
+    if (!timeMap.has(t)) {
+      timeMap.set(t, { router: null, nearest: null, dns: null, custom: null });
+    }
+    const e = timeMap.get(t);
+    if (p.target_type === 'router') e.router = p.avg_rtt;
+    else if (p.target_type === 'nearest') e.nearest = p.avg_rtt;
+    else if (p.target_type === 'custom') e.custom = p.avg_rtt;
+    else if (p.target === '1.1.1.1') e.dns = p.avg_rtt;
+    else if (p.target_type === 'dns' && e.dns === null) e.dns = p.avg_rtt;
+
+    if (p.avg_rtt > 0) allValues.push(p.avg_rtt);
+  });
+
+  const labels = Array.from(timeMap.keys());
+  const rData = [], nData = [], dData = [], cData = [];
+
+  labels.forEach(t => {
+    const e = timeMap.get(t);
+    rData.push(e.router);
+    nData.push(e.nearest);
+    dData.push(e.dns);
+    cData.push(e.custom);
+  });
+
+  modalPingChart.data.labels = labels;
+  modalPingChart.data.datasets[0].data = rData;
+  modalPingChart.data.datasets[1].data = nData;
+  modalPingChart.data.datasets[2].data = dData;
+  modalPingChart.data.datasets[3].data = cData;
+  modalPingChart.update();
+
+  // Compute statistical breakdown
+  if (allValues.length > 0) {
+    allValues.sort((a, b) => a - b);
+    const min = allValues[0];
+    const max = allValues[allValues.length - 1];
+    const sum = allValues.reduce((acc, v) => acc + v, 0);
+    const avg = sum / allValues.length;
+    const p95 = allValues[Math.floor(allValues.length * 0.95)] || max;
+
+    document.getElementById('modalMinPing').innerText = `${min.toFixed(1)} ms`;
+    document.getElementById('modalAvgPing').innerText = `${avg.toFixed(1)} ms`;
+    document.getElementById('modalP95Ping').innerText = `${p95.toFixed(1)} ms`;
+    document.getElementById('modalMaxPing').innerText = `${max.toFixed(1)} ms`;
+    document.getElementById('modalJitterPing').innerText = `±${cachedSummary ? cachedSummary.avg_jitter_ms.toFixed(1) : '1.2'} ms`;
+
+    const mosPingEl = document.getElementById('modalMosPing');
+    if (mosPingEl) {
+      if (cachedSummary && cachedSummary.mos_score !== undefined && cachedSummary.mos_score > 0) {
+        mosPingEl.innerText = `${cachedSummary.mos_score.toFixed(1)} / 4.5 (${cachedSummary.mos_quality || ''})`;
+        if (cachedSummary.mos_score >= 4.2) {
+          mosPingEl.style.color = '#34d399';
+        } else if (cachedSummary.mos_score >= 3.8) {
+          mosPingEl.style.color = '#fbbf24';
+        } else {
+          mosPingEl.style.color = '#f87171';
+        }
+      } else {
+        mosPingEl.innerText = '-- / 4.5';
+        mosPingEl.style.color = '';
+      }
+    }
+  }
+}
+
+function initOrUpdateModalLoss() {
+  const ctx = document.getElementById('modalLossCanvas').getContext('2d');
+  if (modalLossChart) modalLossChart.destroy();
+
+  modalLossChart = new Chart(ctx, {
+    type: 'bar',
+    data: {
+      labels: lossChart.data.labels,
+      datasets: [{ label: 'Utrata pakietów (%)', data: lossChart.data.datasets[0].data, backgroundColor: '#ef4444' }]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      scales: {
+        x: { grid: { color: 'rgba(255,255,255,0.03)' }, ticks: { color: '#808a9d', font: { family: 'ui-monospace, monospace' } } },
+        y: { grid: { color: 'rgba(255,255,255,0.04)' }, ticks: { color: '#808a9d', font: { family: 'ui-monospace, monospace' } }, min: 0, max: 100 }
+      }
+    }
+  });
+}
+
+function initOrUpdateModalSpeed() {
+  const ctx = document.getElementById('modalSpeedCanvas').getContext('2d');
+  if (modalSpeedChart) modalSpeedChart.destroy();
+
+  modalSpeedChart = new Chart(ctx, {
+    type: 'bar',
+    data: {
+      labels: speedChart.data.labels,
+      datasets: [
+        { label: 'Pobieranie (Mbps)', data: speedChart.data.datasets[0].data, backgroundColor: '#3b82f6', borderRadius: 4 },
+        { label: 'Wysyłanie (Mbps)', data: speedChart.data.datasets[1].data, backgroundColor: '#8b5cf6', borderRadius: 4 }
+      ]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      scales: {
+        x: { grid: { color: 'rgba(255,255,255,0.03)' }, ticks: { color: '#808a9d', font: { family: 'ui-monospace, monospace' } } },
+        y: { grid: { color: 'rgba(255,255,255,0.04)' }, ticks: { color: '#808a9d', font: { family: 'ui-monospace, monospace' } }, beginAtZero: true }
+      }
+    }
+  });
+}
+
+// -------------------------------------------------------------------
+// Actions & Handlers
+// -------------------------------------------------------------------
+async function runSpeedtest() {
+  try {
+    const btn = document.getElementById('runSpeedtestBtn');
+    btn.disabled = true;
+    btn.innerHTML = '<span class="btn-dot pulse-blue"></span> TEST W TOKU...';
+
+    const res = await fetch('/api/speedtest/run', { method: 'POST' });
+    if (!res.ok) {
+      const err = await res.json();
+      alert(err.error || 'Błąd uruchamiania Speedtest');
+    }
+  } catch (err) {
+    alert('Błąd sieciowy przy uruchamianiu Speedtest');
+  }
+}
+
+async function runBufferbloat() {
+  try {
+    const btn = document.getElementById('runBufferbloatBtn');
+    const modalBtn = document.getElementById('bbModalRunBtn');
+    if (btn) {
+      btn.disabled = true;
+      btn.innerHTML = '<span class="btn-dot pulse-purple"></span> TEST W TOKU...';
+    }
+    if (modalBtn) {
+      modalBtn.disabled = true;
+      modalBtn.innerText = 'TEST W TOKU (PROSIMY CZEKAĆ)...';
+    }
+
+    const res = await fetch('/api/bufferbloat/run', { method: 'POST' });
+    if (!res.ok) {
+      const err = await res.json();
+      alert(err.error || 'Błąd uruchamiania Bufferbloat');
+    }
+  } catch (err) {
+    alert('Błąd sieciowy przy uruchamianiu Bufferbloat');
+  }
+}
+
+async function fetchBufferbloatHistory() {
+  try {
+    const res = await fetch(`/api/bufferbloat/history?range=${currentRange}`);
+    const list = await res.json();
+    cachedBufferbloat = list;
+
+    const tbody = document.getElementById('bbHistoryTableBody');
+    if (tbody) {
+      if (!list || list.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="6" class="text-center text-muted" style="padding: 1.5rem;">Brak zarejestrowanych testów Bufferbloat. Kliknij przycisk powyżej, aby wykonać pierwszy test.</td></tr>';
+      } else {
+        tbody.innerHTML = list.map(b => {
+          const dt = new Date(b.timestamp);
+          const dateStr = dt.toLocaleDateString('pl-PL', { day: '2-digit', month: '2-digit' }) + ' ' +
+                          dt.toLocaleTimeString('pl-PL', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+          const gClass = `grade-badge-sm grade-${b.grade.toLowerCase().replace('+', '-plus')}`;
+          return `
+            <tr>
+              <td class="mono" style="color: #cbd5e1;">${dateStr}</td>
+              <td><span class="${gClass}">${b.grade}</span></td>
+              <td class="mono">${b.idle_rtt.toFixed(1)} ms</td>
+              <td class="mono highlight-cyan">${b.download_rtt.toFixed(1)} ms <span style="color:#fbbf24; font-size:0.75rem;">(+${b.download_delta.toFixed(1)} ms)</span></td>
+              <td class="mono highlight-purple">${b.upload_rtt.toFixed(1)} ms <span style="color:#fbbf24; font-size:0.75rem;">(+${b.upload_delta.toFixed(1)} ms)</span></td>
+              <td class="mono" style="color: #94a3b8;">↓${b.download_mbps.toFixed(0)} / ↑${b.upload_mbps.toFixed(0)} Mbps</td>
+            </tr>
+          `;
+        }).join('');
+      }
+    }
+
+    if (list && list.length > 0) {
+      const latest = list[0];
+      const medalEl = document.getElementById('bbModalGradeMedal');
+      const verdictEl = document.getElementById('bbModalVerdict');
+      if (medalEl) {
+        medalEl.innerText = latest.grade;
+        medalEl.className = `grade-medal grade-${latest.grade.toLowerCase().replace('+', '-plus')}`;
+      }
+      if (verdictEl) {
+        let verdict = 'Wzorowe opóźnienie (brak kolejkowania)';
+        if (latest.grade === 'A') verdict = 'Bardzo dobre zarządzanie buforem';
+        else if (latest.grade === 'B') verdict = 'Dobre (minimalne wahania w grach)';
+        else if (latest.grade === 'C') verdict = 'Zauważalny wzrost opóźnień (lag)';
+        else if (latest.grade === 'D' || latest.grade === 'F') verdict = 'Krytyczny Bufferbloat (zalecane SQM)';
+        verdictEl.innerText = verdict;
+      }
+
+      document.getElementById('bbModalIdleRtt').innerText = `${latest.idle_rtt.toFixed(1)} ms`;
+      document.getElementById('bbModalDownloadRtt').innerText = `${latest.download_rtt.toFixed(1)} ms`;
+      document.getElementById('bbModalDownloadDelta').innerText = `+${latest.download_delta.toFixed(1)} ms delta`;
+      document.getElementById('bbModalDownloadSpeed').innerText = `Przepustowość: ${latest.download_mbps.toFixed(1)} Mbps`;
+
+      document.getElementById('bbModalUploadRtt').innerText = `${latest.upload_rtt.toFixed(1)} ms`;
+      document.getElementById('bbModalUploadDelta').innerText = `+${latest.upload_delta.toFixed(1)} ms delta`;
+      document.getElementById('bbModalUploadSpeed').innerText = `Przepustowość: ${latest.upload_mbps.toFixed(1)} Mbps`;
+
+      const recDesc = document.getElementById('bbModalRecDesc');
+      if (recDesc && latest.recommendation) {
+        recDesc.innerText = latest.recommendation;
+      }
+    }
+  } catch (err) {
+    console.error('Fetch bufferbloat history error:', err);
+  }
+}
+
+async function fetchDNSComparison() {
+  try {
+    const res = await fetch(`/api/dns/comparison?range=${currentRange}`);
+    const stats = await res.json();
+    cachedDNSStats = stats;
+
+    const grid = document.getElementById('dnsResolversGrid');
+    if (!grid) return;
+
+    if (!stats || stats.length === 0) {
+      grid.innerHTML = '<div class="matrix-empty" style="color: #94a3b8; padding: 2rem;">Trwa zbieranie próbek z resolverów DNS (system, 1.1.1.1, 8.8.8.8, 9.9.9.9)...</div>';
+      return;
+    }
+
+    const fastest = stats.find(s => s.is_fastest) || stats[0];
+    const systemDNS = stats.find(s => s.resolver === 'system');
+
+    const bestTitleEl = document.getElementById('dnsBestTitle');
+    const bestDescEl = document.getElementById('dnsBestDesc');
+
+    if (bestTitleEl && fastest) {
+      bestTitleEl.innerText = `⚡ Najszybszy resolver: ${fastest.label} (${fastest.avg_duration_ms.toFixed(1)} ms)`;
+    }
+    if (bestDescEl && fastest) {
+      if (systemDNS && systemDNS.resolver !== fastest.resolver && systemDNS.avg_duration_ms > fastest.avg_duration_ms) {
+        const diffMs = systemDNS.avg_duration_ms - fastest.avg_duration_ms;
+        const diffPct = ((diffMs / systemDNS.avg_duration_ms) * 100).toFixed(0);
+        bestDescEl.innerText = `${fastest.label} odpowiada średnio o ${diffMs.toFixed(1)} ms (${diffPct}%) szybciej niż domyślny DNS Twojego operatora ISP (${systemDNS.avg_duration_ms.toFixed(1)} ms). Zmiana DNS na routerze wyraźnie przyspieszy otwieranie stron WWW.`;
+      } else {
+        bestDescEl.innerText = `${fastest.label} zapewnia najkrótszy czas odpowiedzi (${fastest.avg_duration_ms.toFixed(1)} ms) oraz 100% skuteczność zapytań we wskazanym okresie telemetrycznym.`;
+      }
+    }
+
+    // Determine max avg for percentage bar scaling
+    const maxDuration = Math.max(...stats.map(s => s.avg_duration_ms), 50.0);
+
+    grid.innerHTML = stats.map(s => {
+      const isFastestClass = s.is_fastest ? 'is-fastest' : '';
+      const fastestBadge = s.is_fastest ? '<span class="dns-fastest-pill">NAJSZYBSZY ⚡</span>' : '';
+      const pct = Math.min(100, Math.max(10, (s.avg_duration_ms / maxDuration) * 100));
+
+      let barClass = 'bar-fast';
+      if (s.avg_duration_ms > 40) barClass = 'bar-slow';
+      else if (s.avg_duration_ms > 20) barClass = 'bar-medium';
+
+      return `
+        <div class="dns-card ${isFastestClass}">
+          <div class="dns-card-head">
+            <span class="dns-name">${s.label}</span>
+            ${fastestBadge}
+          </div>
+          <div class="dns-time-display">
+            <span class="dns-time-val mono">${s.avg_duration_ms.toFixed(1)}</span>
+            <span class="dns-time-unit">ms</span>
+          </div>
+          <div class="dns-bar-container" title="Czas odpowiedzi: ${s.avg_duration_ms.toFixed(1)} ms">
+            <div class="dns-bar ${barClass}" style="width: ${pct}%;"></div>
+          </div>
+          <div class="dns-details-list">
+            <div>Adres / Typ: <strong style="color:#e2e8f0;">${s.resolver}</strong></div>
+            <div>Min / Max: <span style="color:#38bdf8;">${s.min_duration_ms.toFixed(1)}</span> / <span style="color:#fbbf24;">${s.max_duration_ms.toFixed(1)} ms</span></div>
+            <div>Przetestowano: <strong>${s.total_queries} zapytań</strong> (Sukces: ${s.success_rate.toFixed(1)}%)</div>
+          </div>
+        </div>
+      `;
+    }).join('');
+
+  } catch (err) {
+    console.error('Fetch DNS comparison error:', err);
+  }
+}
+
+async function runMTR(target) {
+  try {
+    const btn = document.getElementById('runMtrBtn');
+    const secBtn = document.getElementById('sectionRunMtrBtn');
+
+    if (!target) {
+      const sel = document.getElementById('mtrTargetSelect');
+      if (sel && sel.value) {
+        target = sel.value;
+      } else if (cachedSettings && cachedSettings.settings && cachedSettings.settings.mtr_default_target) {
+        target = cachedSettings.settings.mtr_default_target;
+      } else {
+        target = '1.1.1.1';
+      }
+    }
+
+    if (btn) {
+      btn.disabled = true;
+      btn.innerHTML = '<span class="btn-dot pulse-amber"></span> TRACE W TOKU...';
+    }
+    if (secBtn) {
+      secBtn.disabled = true;
+      secBtn.innerHTML = '<span class="btn-dot pulse-amber"></span> TRACE W TOKU...';
+    }
+
+    const url = target ? `/api/mtr/run?target=${encodeURIComponent(target)}` : '/api/mtr/run';
+    await fetch(url, { method: 'POST' });
+    setTimeout(() => {
+      if (btn) {
+        btn.disabled = false;
+        btn.innerHTML = '<span class="btn-dot pulse-amber"></span> TRASA MTR';
+      }
+      if (secBtn) {
+        secBtn.disabled = false;
+        secBtn.innerHTML = '<span class="btn-dot pulse-amber"></span> TRASA MTR';
+      }
+      fetchMTR();
+    }, 8000);
+  } catch (err) {
+    alert('Błąd wywoływania MTR');
+  }
+}
+
+async function triggerCustomMTR(target) {
+  try {
+    const btn = document.getElementById('modalRunMtrBtn');
+    btn.disabled = true;
+    btn.innerHTML = 'TRWA TRACE...';
+
+    await fetch(`/api/mtr/run?target=${encodeURIComponent(target)}`, { method: 'POST' });
+    setTimeout(() => {
+      btn.disabled = false;
+      btn.innerHTML = '<span class="btn-dot pulse-amber"></span> URUCHOM MTR DO TEGO CELU';
+      fetchMTR();
+    }, 8000);
+  } catch (err) {
+    alert('Błąd wywoływania MTR');
+  }
+}
+
+async function refreshGeo() {
+  try {
+    await fetch('/api/geo/refresh', { method: 'POST' });
+    setTimeout(fetchStatus, 2000);
+  } catch (err) {
+    console.error('Refresh geo error:', err);
+  }
+}
+
+async function addTarget(e) {
+  e.preventDefault();
+  const hostInput = document.getElementById('targetHostInput');
+  const labelInput = document.getElementById('targetLabelInput');
+  const host = hostInput.value.trim();
+  const label = labelInput.value.trim();
+
+  if (!host) return;
+
+  try {
+    const res = await fetch('/api/targets', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ host, label })
+    });
+    if (!res.ok) {
+      const err = await res.json();
+      alert(err.error || 'Błąd dodawania celu');
+      return;
+    }
+    hostInput.value = '';
+    labelInput.value = '';
+    fetchTargets();
+  } catch (err) {
+    alert('Błąd sieciowy');
+  }
+}
+
+async function deleteTarget(id) {
+  if (!confirm('Czy na pewno chcesz usunąć ten cel pomiarowy?')) return;
+  try {
+    const res = await fetch(`/api/targets?id=${id}`, { method: 'DELETE' });
+    if (res.ok) {
+      fetchTargets();
+    }
+  } catch (err) {
+    alert('Błąd usuwania celu');
+  }
+}
+
+// -------------------------------------------------------------------
+// Format Helpers
+// -------------------------------------------------------------------
+function formatTime(isoStr) {
+  if (!isoStr) return '';
+  const d = new Date(isoStr);
+  if (currentRange === '1h' || currentRange === '6h' || currentRange === '24h') {
+    return d.toLocaleTimeString('pl-PL', { hour: '2-digit', minute: '2-digit' });
+  }
+  return `${d.toLocaleDateString('pl-PL', { day: '2-digit', month: '2-digit' })} ${d.toLocaleTimeString('pl-PL', { hour: '2-digit', minute: '2-digit' })}`;
+}
+
+function formatDuration(sec) {
+  if (sec < 60) return `${sec}s`;
+  const min = Math.floor(sec / 60);
+  const remSec = sec % 60;
+  if (min < 60) return `${min}m ${remSec}s`;
+  const hr = Math.floor(min / 60);
+  const remMin = min % 60;
+  return `${hr}h ${remMin}m`;
+}
+
+function formatSeconds(sec) {
+  if (!sec || isNaN(sec)) return '--';
+  if (sec < 60) return `~${sec.toFixed(0)} sek`;
+  const min = sec / 60;
+  if (min < 60) return `~${min.toFixed(1)} min`;
+  const hr = min / 60;
+  return `~${hr.toFixed(1)} godz.`;
+}
+
+function formatRelativeTime(isoStr) {
+  if (!isoStr) return '';
+  const diffSec = Math.floor((new Date() - new Date(isoStr)) / 1000);
+  if (diffSec < 60) return 'przed chwilą';
+  if (diffSec < 3600) return `${Math.floor(diffSec / 60)} min temu`;
+  if (diffSec < 86400) return `${Math.floor(diffSec / 3600)}h temu`;
+  return new Date(isoStr).toLocaleDateString('pl-PL');
+}
+
+function formatIntervalDesc(sec) {
+  if (!sec) return '3 min';
+  if (sec % 60 === 0) return `${sec / 60} min`;
+  return `${sec}s`;
+}
+
+function escapeHtml(str) {
+  if (!str) return '';
+  return String(str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#039;');
+}
+
+// ===================================================================
+// FULL AUDIT SUITE & PDF GENERATION
+// ===================================================================
+
+async function runFullAudit() {
+  if (isAuditRunning) return;
+  
+  // Reset UI
+  isAuditRunning = true;
+  document.getElementById('auditProgressFill').style.width = '5%';
+  document.getElementById('auditPercentBadge').innerText = '5%';
+  document.getElementById('auditStepLabel').innerText = 'Krok 1 z 5: Badanie opóźnień i jitteru';
+  document.getElementById('auditStatusMsg').innerHTML = '<span class="audit-spinner"></span> Inicjalizacja środowiska pomiarowego...';
+  
+  for (let i = 1; i <= 5; i++) {
+    const item = document.getElementById(`stageItem${i}`);
+    const badge = document.getElementById(`stageBadge${i}`);
+    if (item) item.className = 'audit-stage-item' + (i === 1 ? ' running' : '');
+    if (badge) {
+      badge.className = 'stage-badge' + (i === 1 ? ' badge-running' : '');
+      badge.innerText = (i === 1 ? 'W TRAKCIE...' : 'OCZEKUJE');
+    }
+  }
+
+  const resultCard = document.getElementById('auditResultCard');
+  if (resultCard) resultCard.classList.add('hidden');
+  const closeBtn = document.getElementById('auditModalCloseBtn');
+  if (closeBtn) closeBtn.classList.add('hidden');
+
+  openModal('modalAuditProgress');
+
+  try {
+    const res = await fetch('/api/audit/run', { method: 'POST' });
+    if (!res.ok) {
+      const err = await res.json();
+      alert(err.error || 'Błąd uruchamiania audytu');
+      isAuditRunning = false;
+      closeModal('modalAuditProgress');
+      return;
+    }
+
+    if (auditPollTimer) clearInterval(auditPollTimer);
+    auditPollTimer = setInterval(pollAuditStatus, 1200);
+  } catch (err) {
+    alert('Błąd sieciowy przy uruchamianiu audytu');
+    isAuditRunning = false;
+    closeModal('modalAuditProgress');
+  }
+}
+
+async function pollAuditStatus() {
+  try {
+    const res = await fetch('/api/audit/status');
+    const status = await res.json();
+
+    const progressFill = document.getElementById('auditProgressFill');
+    const percentBadge = document.getElementById('auditPercentBadge');
+    const stepLabel = document.getElementById('auditStepLabel');
+    const statusMsg = document.getElementById('auditStatusMsg');
+
+    if (progressFill) progressFill.style.width = `${status.progress}%`;
+    if (percentBadge) percentBadge.innerText = `${status.progress}%`;
+    if (stepLabel) stepLabel.innerText = `Krok ${status.step} z ${status.total_steps}: ${status.message.split('...')[0]}`;
+    if (statusMsg) {
+      if (status.is_running) {
+        statusMsg.innerHTML = `<span class="audit-spinner"></span> ${escapeHtml(status.message)}`;
+      } else {
+        statusMsg.innerText = status.message;
+      }
+    }
+
+    // Update checklist stages
+    for (let i = 1; i <= 5; i++) {
+      const item = document.getElementById(`stageItem${i}`);
+      const badge = document.getElementById(`stageBadge${i}`);
+      if (!item || !badge) continue;
+
+      if (i < status.step || (!status.is_running && status.progress === 100)) {
+        item.className = 'audit-stage-item completed';
+        badge.className = 'stage-badge badge-done';
+        badge.innerText = 'ZROBIONE ✔';
+      } else if (i === status.step && status.is_running) {
+        item.className = 'audit-stage-item running';
+        badge.className = 'stage-badge badge-running';
+        badge.innerText = 'W TRAKCIE...';
+      } else {
+        item.className = 'audit-stage-item';
+        badge.className = 'stage-badge';
+        badge.innerText = 'OCZEKUJE';
+      }
+    }
+
+    // Finished
+    if (!status.is_running && status.progress === 100) {
+      if (auditPollTimer) {
+        clearInterval(auditPollTimer);
+        auditPollTimer = null;
+      }
+      isAuditRunning = false;
+
+      const resultCard = document.getElementById('auditResultCard');
+      const closeBtn = document.getElementById('auditModalCloseBtn');
+      const dlBtn = document.getElementById('auditDownloadPdfBtn');
+
+      if (resultCard) resultCard.classList.remove('hidden');
+      if (closeBtn) closeBtn.classList.remove('hidden');
+
+      const auditId = status.result_id || '';
+      const downloadUrl = `/api/export/pdf/audit?id=${auditId}`;
+      if (dlBtn) dlBtn.href = downloadUrl;
+
+      // Auto trigger PDF download
+      setTimeout(() => {
+        const a = document.createElement('a');
+        a.href = downloadUrl;
+        a.setAttribute('download', '');
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+      }, 700);
+
+      // Refresh data in background
+      refreshAll();
+    }
+  } catch (err) {
+    console.error('Błąd pobierania statusu audytu:', err);
+  }
+}
+
+function openAuditHistoryModal() {
+  openModal('modalAuditHistory');
+  fetchAuditHistory(currentAuditRange || '24h');
+}
+
+async function fetchAuditHistory(range) {
+  try {
+    const res = await fetch(`/api/audit/history?limit=100&range=${range || '24h'}`);
+    const runs = await res.json();
+    renderAuditHistoryTable(runs);
+  } catch (err) {
+    console.error('Błąd pobierania historii audytów:', err);
+  }
+}
+
+function renderAuditHistoryTable(runs) {
+  const tbody = document.getElementById('auditHistoryTableBody');
+  if (!tbody) return;
+
+  if (!runs || runs.length === 0) {
+    tbody.innerHTML = '<tr><td colspan="11" class="text-center text-muted" style="padding:2rem;">Brak zarejestrowanych cykli audytowych w wybranym okresie. Kliknij „PEŁNY AUDYT + PDF” aby wykonać pierwszy test.</td></tr>';
+    document.getElementById('auditTotalRunsCount').innerText = '0';
+    document.getElementById('auditAvgSpeed').innerText = '-- Mbps';
+    document.getElementById('auditAvgSLA').innerText = '--%';
+    document.getElementById('auditAvgPing').innerText = '-- ms';
+    document.getElementById('auditAvgMOS').innerText = '--';
+    return;
+  }
+
+  // Calculate aggregates
+  let totalDl = 0, totalSla = 0, totalPing = 0, totalMos = 0;
+  let countWithSpeed = 0;
+
+  runs.forEach(r => {
+    if (r.download_mbps > 0) {
+      totalDl += r.download_mbps;
+      totalSla += r.sla_realization_percent;
+      countWithSpeed++;
+    }
+    totalPing += r.avg_ping_ms;
+    totalMos += r.mos_score;
+  });
+
+  const avgDl = countWithSpeed > 0 ? (totalDl / countWithSpeed).toFixed(1) : '--';
+  const avgSla = countWithSpeed > 0 ? (totalSla / countWithSpeed).toFixed(1) : '--';
+  const avgPing = (totalPing / runs.length).toFixed(1);
+  const avgMos = (totalMos / runs.length).toFixed(2);
+
+  document.getElementById('auditTotalRunsCount').innerText = runs.length;
+  document.getElementById('auditAvgSpeed').innerText = `${avgDl} Mbps`;
+  document.getElementById('auditAvgSLA').innerText = `${avgSla}%`;
+  document.getElementById('auditAvgPing').innerText = `${avgPing} ms`;
+  document.getElementById('auditAvgMOS').innerText = avgMos;
+
+  let html = '';
+  runs.forEach(r => {
+    const timeFormatted = formatTime(r.timestamp);
+    const speedStr = `${r.download_mbps.toFixed(1)} / ${r.upload_mbps.toFixed(1)} Mbps`;
+    const slaStr = `${r.sla_realization_percent.toFixed(1)}%`;
+    const pingStr = `${r.avg_ping_ms.toFixed(1)} ms / ±${r.jitter_ms.toFixed(1)}ms`;
+    const lossStr = `${r.packet_loss.toFixed(1)}%`;
+    const mosStr = `${r.mos_score.toFixed(2)}`;
+
+    let statusBadge = '<span class="status-badge badge-green">OPTYMALNE</span>';
+    if (r.overall_status && r.overall_status.includes('AWAR')) {
+      statusBadge = '<span class="status-badge badge-red">AWARIA</span>';
+    } else if (r.overall_status && (r.overall_status.includes('DEGRAD') || r.overall_status.includes('POGORSZ'))) {
+      statusBadge = '<span class="status-badge badge-amber">DEGRADACJA</span>';
+    }
+
+    let slaClass = r.sla_realization_percent >= 70 ? 'highlight-green' : 'highlight-red';
+
+    html += `
+      <tr>
+        <td class="mono" style="white-space:nowrap;">${timeFormatted}</td>
+        <td style="font-size:0.75rem; color:#94a3b8; white-space:nowrap;">${escapeHtml(r.reason || 'Zaplanowany cykl')}</td>
+        <td class="mono" style="white-space:nowrap;">${speedStr}</td>
+        <td class="mono ${slaClass}" style="white-space:nowrap;">${slaStr}</td>
+        <td class="mono" style="white-space:nowrap;">${pingStr}</td>
+        <td class="mono ${r.packet_loss > 0 ? 'highlight-red' : ''}" style="white-space:nowrap;">${lossStr}</td>
+        <td class="mono highlight-purple" style="white-space:nowrap;" title="${escapeHtml(r.mos_quality || '')}">${mosStr}</td>
+        <td style="white-space:nowrap;"><span class="grade-badge grade-${(r.bufferbloat_grade || 'b').toLowerCase().replace('+', 'plus')}">${r.bufferbloat_grade || 'B'}</span></td>
+        <td style="font-size:0.75rem; white-space:nowrap;">${escapeHtml(r.fastest_dns || 'DNS')} (${(r.fastest_dns_ms || 0).toFixed(1)}ms)</td>
+        <td style="white-space:nowrap;">${statusBadge}</td>
+        <td style="text-align:center; white-space:nowrap;">
+          <a href="/api/export/pdf/audit?id=${r.id}" class="btn-audit-pdf-icon" target="_blank" title="Pobierz ten audyt jako PDF">
+            PDF 📥
+          </a>
+        </td>
+      </tr>
+    `;
+  });
+
+  tbody.innerHTML = html;
+}
+
+function exportHistoryPDF() {
+  window.location.href = '/api/export/pdf/history';
+}
+

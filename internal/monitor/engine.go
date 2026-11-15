@@ -1,0 +1,1169 @@
+package monitor
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"log"
+	"net"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"netprobe/internal/config"
+	"netprobe/internal/db"
+	"netprobe/internal/geo"
+)
+
+type Engine struct {
+	cfg         *config.Config
+	store       *db.Store
+	geoSvc      *geo.Service
+	speedTest   *SpeedtestRunner
+	mtrSvc      *MTRService
+	bufferbloat *BufferbloatRunner
+
+	ctx    context.Context
+	cancel context.CancelFunc
+
+	mu             sync.Mutex
+	activeIncident *db.Incident
+	lastMTRTrigger time.Time
+
+	auditMu       sync.Mutex
+	auditProgress AuditProgressStatus
+
+	autoMTRMu            sync.Mutex
+	recentAutoMTRTargets []string
+}
+
+func NewEngine(cfg *config.Config, store *db.Store, geoSvc *geo.Service) *Engine {
+	ctx, cancel := context.WithCancel(context.Background())
+	return &Engine{
+		cfg:         cfg,
+		store:       store,
+		geoSvc:      geoSvc,
+		speedTest:   NewSpeedtestRunner(),
+		mtrSvc:      NewMTRService(),
+		bufferbloat: NewBufferbloatRunner(),
+		ctx:         ctx,
+		cancel:      cancel,
+	}
+}
+
+func (e *Engine) Start() {
+	log.Println("[ENGINE] Starting network monitoring engine...")
+
+	// 1. Initial Geo refresh
+	if _, err := e.geoSvc.Refresh(); err != nil {
+		log.Printf("[ENGINE] Geo initial refresh error: %v", err)
+	}
+
+	// 2. Resolve router IP if empty
+	if e.cfg.RouterIP == "" {
+		e.cfg.RouterIP = geo.DetectDefaultGateway()
+		log.Printf("[ENGINE] Auto-detected local router gateway: %s", e.cfg.RouterIP)
+	}
+
+	// Check if there was an active incident from before restart
+	if inc, err := e.store.GetActiveIncident(); err == nil && inc != nil {
+		e.activeIncident = inc
+		log.Printf("[ENGINE] Resumed active incident #%d from previous run", inc.ID)
+	}
+
+	go e.runPingLoop()
+	go e.runDNSLoop()
+	go e.runHTTPLoop()
+	go e.runGeoLoop()
+	go e.runCleanupLoop()
+	go e.runAuditLoop()
+
+	if e.cfg.SpeedtestInterval > 0 {
+		go e.runSpeedtestLoop()
+	}
+}
+
+func (e *Engine) Stop() {
+	e.cancel()
+	log.Println("[ENGINE] Network monitoring engine stopped.")
+}
+
+func (e *Engine) TriggerSpeedtest() (*db.SpeedtestSample, error) {
+	sample, err := e.speedTest.Run("")
+	if err != nil {
+		return nil, err
+	}
+	if err := e.store.SaveSpeedtestSample(*sample); err != nil {
+		log.Printf("[ENGINE] Failed to save speedtest sample: %v", err)
+	}
+
+	// Evaluate SLA degradation vs contract nominal speed
+	e.evaluateSpeedSLA(sample)
+
+	return sample, nil
+}
+
+func (e *Engine) evaluateSpeedSLA(sample *db.SpeedtestSample) {
+	nominalDownStr := e.store.GetSetting("nominal_download_mbps", "300")
+	thresholdPercentStr := e.store.GetSetting("speed_threshold_percent", "70")
+
+	nominalDown, err1 := strconv.ParseFloat(nominalDownStr, 64)
+	thresholdPercent, err2 := strconv.ParseFloat(thresholdPercentStr, 64)
+
+	if err1 == nil && err2 == nil && nominalDown > 0 && thresholdPercent > 0 {
+		minExpected := nominalDown * (thresholdPercent / 100.0)
+		if sample.DownloadMbps < minExpected {
+			achievedPercent := (sample.DownloadMbps / nominalDown) * 100.0
+			desc := fmt.Sprintf("Przepustowość pobierania drastycznie spadła do %.1f Mbps (zaledwie %.1f%% wartości deklarowanej w umowie: %.0f Mbps). Próg alertu SLA to %.0f%% (%.1f Mbps).",
+				sample.DownloadMbps, achievedPercent, nominalDown, thresholdPercent, minExpected)
+
+			_, _ = e.store.StartIncident(db.Incident{
+				StartTime:       sample.Timestamp,
+				IncidentType:    "SPEED_DEGRADATION",
+				IncidentClass:   "PERSISTENT",
+				RootCause:       "ISP_WAN",
+				Description:     desc,
+				IsActive:        false,
+				DurationSeconds: 60,
+			})
+			log.Printf("[SLA] >>> WYKRYTO ZANIŻONĄ PRZEPUSTOWOŚĆ: %s", desc)
+		}
+	}
+}
+
+func (e *Engine) TriggerMTR(target string, reason string) (*db.MTRRun, error) {
+	if target == "" {
+		if def := e.store.GetSetting("mtr_default_target", ""); def != "" {
+			target = def
+		} else {
+			target = e.cfg.MTRTarget
+		}
+	}
+	run, err := e.mtrSvc.RunMTR(target, reason)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := e.store.SaveMTRRun(*run); err != nil {
+		log.Printf("[ENGINE] Failed to save MTR run: %v", err)
+	}
+	return run, nil
+}
+
+// GetNextAutoMTRTarget selects the target for automated MTR tests following the rule:
+// Always rotate across distinct Tier-1 providers / IPs.
+// If a target (e.g. 1.1.1.1) was tested, at least 3 other distinct targets must be tested before it can be used again.
+func (e *Engine) GetNextAutoMTRTarget(preferred string) string {
+	e.autoMTRMu.Lock()
+	defer e.autoMTRMu.Unlock()
+
+	// Diverse pool of top recommended providers & transit backbones
+	pool := []string{
+		"1.1.1.1",        // Cloudflare (AS13335)
+		"8.8.8.8",        // Google Public DNS (AS15169)
+		"9.9.9.9",        // Quad9 Secure DNS (AS19281)
+		"208.67.222.222", // Cisco OpenDNS (AS36692)
+		"94.140.14.14",   // AdGuard DNS EU (AS39743)
+		"4.2.2.2",        // Level3 / Lumen Global Transit (AS3356)
+	}
+
+	// Add user-enabled custom targets if available
+	if customs, err := e.store.GetCustomTargets(); err == nil {
+		for _, ct := range customs {
+			if ct.Enabled && ct.Host != "" {
+				pool = append(pool, ct.Host)
+			}
+		}
+	}
+
+	// Populate recent targets from SQLite if in-memory history is sparse
+	if len(e.recentAutoMTRTargets) < 3 {
+		if runs, err := e.store.GetLatestMTRRuns(10); err == nil {
+			for i := len(runs) - 1; i >= 0; i-- {
+				e.recentAutoMTRTargets = append(e.recentAutoMTRTargets, runs[i].Target)
+			}
+		}
+	}
+
+	// Determine targets tested in the last 3 runs
+	recentCount := len(e.recentAutoMTRTargets)
+	recentLast3 := make(map[string]bool)
+	if recentCount > 0 {
+		start := recentCount - 3
+		if start < 0 {
+			start = 0
+		}
+		for _, t := range e.recentAutoMTRTargets[start:recentCount] {
+			recentLast3[t] = true
+		}
+	}
+
+	// If preferred target is given (e.g. specific host that lost packets) and was not used in the last 3 runs
+	if preferred != "" && !recentLast3[preferred] {
+		e.recentAutoMTRTargets = append(e.recentAutoMTRTargets, preferred)
+		log.Printf("[MTR-ROTATION] Wybrano cel MTR (preferowany): %s (Ostatnie 3 wykluczone: %v)", preferred, recentLast3)
+		return preferred
+	}
+
+	// Find the next eligible candidate from pool that has NOT been used in the last 3 runs
+	selected := ""
+	for _, cand := range pool {
+		if !recentLast3[cand] {
+			selected = cand
+			break
+		}
+	}
+
+	// Fallback to first pool target if all were somehow filtered
+	if selected == "" {
+		if len(pool) > 0 {
+			selected = pool[0]
+		} else {
+			selected = "1.1.1.1"
+		}
+	}
+
+	e.recentAutoMTRTargets = append(e.recentAutoMTRTargets, selected)
+	if len(e.recentAutoMTRTargets) > 20 {
+		e.recentAutoMTRTargets = e.recentAutoMTRTargets[len(e.recentAutoMTRTargets)-20:]
+	}
+
+	log.Printf("[MTR-ROTATION] Wybrano zrotowany cel automatycznego MTR: %s (Ostatnie 3 wykluczone: %v)", selected, recentLast3)
+	return selected
+}
+
+func (e *Engine) IsSpeedtestRunning() bool {
+	return e.speedTest.IsRunning()
+}
+
+func (e *Engine) TriggerBufferbloat(pingTarget string) (*db.BufferbloatSample, error) {
+	if pingTarget == "" {
+		pingTarget = "1.1.1.1"
+	}
+	sample, err := e.bufferbloat.Run(pingTarget)
+	if err != nil {
+		return nil, err
+	}
+	if err := e.store.SaveBufferbloatSample(*sample); err != nil {
+		log.Printf("[ENGINE] Failed to save bufferbloat sample: %v", err)
+	}
+	return sample, nil
+}
+
+func (e *Engine) IsBufferbloatRunning() bool {
+	return e.bufferbloat.IsRunning()
+}
+
+type SamplingState struct {
+	IsNightMode        bool   `json:"is_night_mode"`
+	CurrentIntervalSec int    `json:"current_interval_sec"`
+	DayIntervalSec     int    `json:"day_interval_sec"`
+	NightIntervalSec   int    `json:"night_interval_sec"`
+	NightStartHour     int    `json:"night_start_hour"`
+	NightEndHour       int    `json:"night_end_hour"`
+	NightEnabled       bool   `json:"night_enabled"`
+	StatusText         string `json:"status_text"`
+}
+
+func isHourInWindow(hour, start, end int) bool {
+	if start == end {
+		return false
+	}
+	if start > end { // Crosses midnight, e.g. 23:00 to 07:00
+		return hour >= start || hour < end
+	}
+	return hour >= start && hour < end
+}
+
+func formatIntervalDesc(sec int) string {
+	if sec%60 == 0 {
+		return fmt.Sprintf("%d min", sec/60)
+	}
+	return fmt.Sprintf("%d sek", sec)
+}
+
+func (e *Engine) GetSamplingState() SamplingState {
+	dayInterval := 180
+	if val := e.store.GetSetting("ping_interval_sec", "180"); val != "" {
+		if sec, err := strconv.Atoi(val); err == nil && sec >= 2 {
+			dayInterval = sec
+		}
+	}
+
+	nightEnabled := e.store.GetSetting("night_sampling_enabled", "1") == "1"
+	startHour := 23
+	if val := e.store.GetSetting("night_start_hour", "23"); val != "" {
+		if h, err := strconv.Atoi(val); err == nil && h >= 0 && h <= 23 {
+			startHour = h
+		}
+	}
+	endHour := 7
+	if val := e.store.GetSetting("night_end_hour", "7"); val != "" {
+		if h, err := strconv.Atoi(val); err == nil && h >= 0 && h <= 23 {
+			endHour = h
+		}
+	}
+	nightInterval := 60
+	if val := e.store.GetSetting("night_interval_sec", "60"); val != "" {
+		if sec, err := strconv.Atoi(val); err == nil && sec >= 2 {
+			nightInterval = sec
+		}
+	}
+
+	currHour := time.Now().Hour()
+	isNight := nightEnabled && isHourInWindow(currHour, startHour, endHour)
+
+	currInterval := dayInterval
+	statusText := fmt.Sprintf("Tryb dzienny: próbkowanie co %s", formatIntervalDesc(dayInterval))
+	if isNight {
+		currInterval = nightInterval
+		statusText = fmt.Sprintf("Tryb nocny aktywny (%02d:00 - %02d:00): próbkowanie co %s", startHour, endHour, formatIntervalDesc(nightInterval))
+	}
+
+	return SamplingState{
+		IsNightMode:        isNight,
+		CurrentIntervalSec: currInterval,
+		DayIntervalSec:     dayInterval,
+		NightIntervalSec:   nightInterval,
+		NightStartHour:     startHour,
+		NightEndHour:       endHour,
+		NightEnabled:       nightEnabled,
+		StatusText:         statusText,
+	}
+}
+
+func (e *Engine) runPingLoop() {
+	// Initial immediate ping
+	e.executePingCycle()
+
+	for {
+		sampling := e.GetSamplingState()
+		sleepDuration := time.Duration(sampling.CurrentIntervalSec) * time.Second
+		if sleepDuration < 2*time.Second {
+			sleepDuration = 5 * time.Second
+		}
+
+		select {
+		case <-e.ctx.Done():
+			return
+		case <-time.After(sleepDuration):
+			e.executePingCycle()
+		}
+	}
+}
+
+type targetInfo struct {
+	Target     string
+	TargetType string
+}
+
+func (e *Engine) executePingCycle() {
+	testMode := e.store.GetSetting("test_mode", "all")
+	var targets []targetInfo
+
+	// Check built-in targets
+	if testMode == "all" || e.store.GetSetting("target_enabled_router", "1") == "1" {
+		if e.cfg.RouterIP != "" {
+			targets = append(targets, targetInfo{Target: e.cfg.RouterIP, TargetType: "router"})
+		}
+	}
+
+	if testMode == "all" || e.store.GetSetting("target_enabled_nearest", "1") == "1" {
+		geoInfo := e.geoSvc.GetCurrent()
+		if geoInfo.NearestHost != "" {
+			hostOnly := geoInfo.NearestHost
+			if h, _, err := net.SplitHostPort(geoInfo.NearestHost); err == nil {
+				hostOnly = h
+			}
+			targets = append(targets, targetInfo{Target: hostOnly, TargetType: "nearest"})
+		}
+	}
+
+	if testMode == "all" || e.store.GetSetting("target_enabled_1.1.1.1", "1") == "1" {
+		targets = append(targets, targetInfo{Target: "1.1.1.1", TargetType: "dns"})
+	}
+
+	if testMode == "all" || e.store.GetSetting("target_enabled_8.8.8.8", "1") == "1" {
+		targets = append(targets, targetInfo{Target: "8.8.8.8", TargetType: "dns"})
+	}
+
+	if testMode == "all" || e.store.GetSetting("target_enabled_9.9.9.9", "1") == "1" {
+		targets = append(targets, targetInfo{Target: "9.9.9.9", TargetType: "dns"})
+	}
+
+	if testMode == "all" || e.store.GetSetting("target_enabled_208.67.222.222", "1") == "1" {
+		targets = append(targets, targetInfo{Target: "208.67.222.222", TargetType: "dns"})
+	}
+
+	if testMode == "all" || e.store.GetSetting("target_enabled_94.140.14.14", "1") == "1" {
+		targets = append(targets, targetInfo{Target: "94.140.14.14", TargetType: "dns"})
+	}
+
+	if testMode == "all" || e.store.GetSetting("target_enabled_4.2.2.2", "1") == "1" {
+		targets = append(targets, targetInfo{Target: "4.2.2.2", TargetType: "wan"})
+	}
+
+	// Add dynamic user-defined custom targets from SQLite
+	if customTargets, err := e.store.GetCustomTargets(); err == nil {
+		for _, ct := range customTargets {
+			if testMode == "all" || ct.Enabled {
+				targets = append(targets, targetInfo{Target: ct.Host, TargetType: "custom"})
+			}
+		}
+	}
+
+	if len(targets) == 0 {
+		return
+	}
+
+	var wg sync.WaitGroup
+	results := make([]PingResult, len(targets))
+
+	for i, t := range targets {
+		wg.Add(1)
+		go func(idx int, target targetInfo) {
+			defer wg.Done()
+			results[idx] = RunPing(target.Target, target.TargetType, 3, 2*time.Second)
+		}(i, t)
+	}
+	wg.Wait()
+
+	// Save all samples and analyze
+	cycleTime := time.Now()
+	var routerResult, wanResult *PingResult
+	for i := range results {
+		res := &results[i]
+		sample := res.ToSample()
+		sample.Timestamp = cycleTime
+		_ = e.store.SavePingSample(sample)
+		if res.TargetType == "router" {
+			routerResult = res
+		}
+		if res.Target == "1.1.1.1" {
+			wanResult = res
+		}
+	}
+
+	// Evaluate Incident state
+	e.evaluateIncident(results, routerResult, wanResult)
+}
+
+func (e *Engine) evaluateIncident(results []PingResult, router *PingResult, wan *PingResult) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+
+	now := time.Now()
+	isDegraded := false
+	incidentType := "NORMAL"
+	rootCause := "UNKNOWN"
+	description := ""
+
+	lossThreshold := 5.0
+	if val := e.store.GetSetting("packet_loss_threshold_percent", "5"); val != "" {
+		if f, err := strconv.ParseFloat(val, 64); err == nil && f > 0 {
+			lossThreshold = f
+		}
+	}
+	pingThreshold := 60.0
+	if val := e.store.GetSetting("ping_threshold_ms", "60"); val != "" {
+		if f, err := strconv.ParseFloat(val, 64); err == nil && f > 0 {
+			pingThreshold = f
+		}
+	}
+
+	// Analyze all external / WAN targets tested in this cycle
+	var failedTargets []string
+	var failedHosts []string
+	var highPingTargets []string
+	totalExternal := 0
+	failedExternal := 0
+
+	for _, r := range results {
+		if r.TargetType == "router" {
+			continue
+		}
+		totalExternal++
+		if !r.Success || r.PacketLoss >= 80.0 {
+			failedExternal++
+			failedTargets = append(failedTargets, fmt.Sprintf("%s (100%% strat - 3/3 pakiety utracone)", r.Target))
+			failedHosts = append(failedHosts, r.Target)
+		} else if r.PacketLoss >= lossThreshold {
+			failedTargets = append(failedTargets, fmt.Sprintf("%s (%.1f%% strat)", r.Target, r.PacketLoss))
+			failedHosts = append(failedHosts, r.Target)
+		} else if r.RttAvgMs > pingThreshold {
+			highPingTargets = append(highPingTargets, fmt.Sprintf("%s (%.1f ms)", r.Target, r.RttAvgMs))
+			failedHosts = append(failedHosts, r.Target)
+		}
+	}
+
+	// Router health diagnosis
+	routerHealthy := (router != nil && router.Success && router.PacketLoss < 20.0)
+	routerStatusText := "brak danych o routerze domowym"
+	if router != nil {
+		if routerHealthy {
+			routerStatusText = fmt.Sprintf("Router domowy (%s) odpowiada wzorowo (0%% strat, %.1f ms)", router.Target, router.RttAvgMs)
+		} else {
+			routerStatusText = fmt.Sprintf("Router domowy (%s) ma problem (%.0f%% strat, %.1f ms)", router.Target, router.PacketLoss, router.RttAvgMs)
+		}
+	}
+
+	if totalExternal > 0 && failedExternal >= (totalExternal+1)/2 {
+		// Major outage: majority of external targets down
+		isDegraded = true
+		incidentType = "OUTAGE"
+		if routerHealthy {
+			rootCause = "ISP_WAN"
+			description = fmt.Sprintf("Całkowity brak wyjścia na świat. Przetestowano węzły zewnętrzne: %s. %s. Awaria infrastruktury operatora ISP (łącze WAN rozłączone).",
+				strings.Join(failedTargets, ", "), routerStatusText)
+		} else {
+			rootCause = "LOCAL_ROUTER"
+			description = fmt.Sprintf("Brak połączenia z routerem domowym i internetem. %s. Usterka w sieci domowej (kabel, Wi-Fi lub zawieszony router).",
+				routerStatusText)
+		}
+	} else if len(failedTargets) > 0 {
+		isDegraded = true
+		incidentType = "PACKET_LOSS"
+		if routerHealthy {
+			rootCause = "ISP_WAN"
+			description = fmt.Sprintf("Wykryto utratę pakietów na węzłach zewnętrznych: %s (próg alertu: %.0f%%). %s. Niestabilność po stronie dostawcy internetu.",
+				strings.Join(failedTargets, ", "), lossThreshold, routerStatusText)
+		} else {
+			rootCause = "LOCAL_ROUTER"
+			description = fmt.Sprintf("Utrata pakietów w sieci lokalnej: %s. %s.",
+				strings.Join(failedTargets, ", "), routerStatusText)
+		}
+	} else if len(highPingTargets) > 0 {
+		isDegraded = true
+		incidentType = "HIGH_LATENCY"
+		if routerHealthy && router.RttAvgMs < 15.0 {
+			rootCause = "ISP_WAN"
+			description = fmt.Sprintf("Drastyczny skok opóźnień: %s (próg: %.0f ms). %s. Przeciążenie trasy dostępowej ISP.",
+				strings.Join(highPingTargets, ", "), pingThreshold, routerStatusText)
+		} else {
+			rootCause = "LOCAL_ROUTER"
+			description = fmt.Sprintf("Wysoki ping w sieci domowej: %s. %s.",
+				strings.Join(highPingTargets, ", "), routerStatusText)
+		}
+	}
+
+	if isDegraded {
+		if e.activeIncident == nil {
+			// Start new incident (initially TRANSIENT until it lasts > 60s)
+			inc := db.Incident{
+				StartTime:     now,
+				IncidentType:  incidentType,
+				IncidentClass: "TRANSIENT",
+				RootCause:     rootCause,
+				Description:   description,
+				IsActive:      true,
+			}
+			id, err := e.store.StartIncident(inc)
+			if err == nil {
+				inc.ID = id
+				e.activeIncident = &inc
+				log.Printf("[INCIDENT] >>> NOWE ZDARZENIE SIECIOWE #%d (%s - %s): %s", id, incidentType, rootCause, description)
+
+				// Trigger automated MTR if enabled and not triggered recently
+				autoMode := e.store.GetSetting("auto_mtr_mode", "failed")
+				if autoMode != "disabled" && e.cfg.AutoMTROnLoss && time.Since(e.lastMTRTrigger) > 5*time.Minute {
+					e.lastMTRTrigger = now
+					var targetToTrace string
+					if autoMode == "failed" && len(failedHosts) > 0 {
+						targetToTrace = e.GetNextAutoMTRTarget(failedHosts[0])
+					} else {
+						targetToTrace = e.GetNextAutoMTRTarget("")
+					}
+					go func(mtrTarget string) {
+						_, _ = e.TriggerMTR(mtrTarget, fmt.Sprintf("Auto-MTR on %s (%s)", incidentType, rootCause))
+					}(targetToTrace)
+				}
+			}
+		} else {
+			// Elevate active incident to PERSISTENT if it exceeds 60 seconds
+			activeSec := int64(time.Since(e.activeIncident.StartTime).Seconds())
+			if activeSec >= 60 && e.activeIncident.IncidentClass != "PERSISTENT" {
+				e.activeIncident.IncidentClass = "PERSISTENT"
+				_ = e.store.UpdateActiveIncidentClass(e.activeIncident.ID, "PERSISTENT")
+				log.Printf("[INCIDENT] >>> Zdarzenie #%d trwa już %d s - zakwalifikowano jako TRWAŁA AWARIA", e.activeIncident.ID, activeSec)
+			}
+		}
+	} else {
+		// Network is normal
+		if e.activeIncident != nil {
+			durationSec := int64(now.Sub(e.activeIncident.StartTime).Seconds())
+			_ = e.store.ResolveIncident(e.activeIncident.ID, now, durationSec)
+			log.Printf("[INCIDENT] <<< ROZWIĄZANO ZDARZENIE #%d po %d sekundach (Klasa: %s).", e.activeIncident.ID, durationSec, e.activeIncident.IncidentClass)
+			e.activeIncident = nil
+		}
+	}
+}
+
+func (e *Engine) runDNSLoop() {
+	ticker := time.NewTicker(e.cfg.DNSInterval)
+	defer ticker.Stop()
+
+	domains := []string{"google.com", "wp.pl", "cloudflare.com"}
+	resolvers := []string{"system", "1.1.1.1", "8.8.8.8", "9.9.9.9", "208.67.222.222", "94.140.14.14"}
+
+	for {
+		select {
+		case <-e.ctx.Done():
+			return
+		case <-ticker.C:
+			activeDomains := append([]string{}, domains...)
+			if customTargets, err := e.store.GetCustomTargets(); err == nil {
+				for _, ct := range customTargets {
+					if ct.Enabled && net.ParseIP(ct.Host) == nil && strings.Contains(ct.Host, ".") {
+						activeDomains = append(activeDomains, ct.Host)
+					}
+				}
+			}
+
+			for _, domain := range activeDomains {
+				for _, res := range resolvers {
+					r := RunDNSCheck(domain, res)
+					_ = e.store.SaveDNSSample(r.ToSample())
+				}
+			}
+		}
+	}
+}
+
+func (e *Engine) runHTTPLoop() {
+	ticker := time.NewTicker(e.cfg.HTTPInterval)
+	defer ticker.Stop()
+
+	urls := []string{
+		"https://www.google.com",
+		"https://1.1.1.1",
+		"https://wp.pl",
+	}
+
+	for {
+		select {
+		case <-e.ctx.Done():
+			return
+		case <-ticker.C:
+			for _, u := range urls {
+				res := RunHTTPCheck(u, 5*time.Second)
+				_ = e.store.SaveHTTPSample(res.ToSample())
+			}
+		}
+	}
+}
+
+func (e *Engine) runSpeedtestLoop() {
+	ticker := time.NewTicker(e.cfg.SpeedtestInterval)
+	defer ticker.Stop()
+
+	for {
+		select {
+		case <-e.ctx.Done():
+			return
+		case <-ticker.C:
+			_, err := e.TriggerSpeedtest()
+			if err != nil {
+				log.Printf("[ENGINE] Scheduled speedtest error: %v", err)
+			}
+		}
+	}
+}
+
+func (e *Engine) runGeoLoop() {
+	ticker := time.NewTicker(30 * time.Minute)
+	defer ticker.Stop()
+
+	for {
+		select {
+		case <-e.ctx.Done():
+			return
+		case <-ticker.C:
+			_, _ = e.geoSvc.Refresh()
+		}
+	}
+}
+
+func (e *Engine) runCleanupLoop() {
+	// Immediate cleanup at startup (14 days retention)
+	_ = e.store.CleanupOldData(14)
+
+	ticker := time.NewTicker(6 * time.Hour)
+	defer ticker.Stop()
+
+	for {
+		select {
+		case <-e.ctx.Done():
+			return
+		case <-ticker.C:
+			retentionDays := 14
+			if dStr := e.store.GetSetting("data_retention_days", "14"); dStr != "" {
+				if d, err := strconv.Atoi(dStr); err == nil && d > 0 {
+					retentionDays = d
+				}
+			}
+			_ = e.store.CleanupOldData(retentionDays)
+		}
+	}
+}
+
+type AuditProgressStatus struct {
+	IsRunning  bool      `json:"is_running"`
+	Progress   int       `json:"progress"` // 0 - 100
+	Step       int       `json:"step"`     // 1 - 5
+	TotalSteps int       `json:"total_steps"`
+	Message    string    `json:"message"`
+	StartedAt  time.Time `json:"started_at"`
+	ResultID   int64     `json:"result_id,omitempty"`
+	Error      string    `json:"error,omitempty"`
+}
+
+func (e *Engine) IsAuditRunning() bool {
+	e.auditMu.Lock()
+	defer e.auditMu.Unlock()
+	return e.auditProgress.IsRunning
+}
+
+func (e *Engine) GetAuditProgress() AuditProgressStatus {
+	e.auditMu.Lock()
+	defer e.auditMu.Unlock()
+	return e.auditProgress
+}
+
+func (e *Engine) RunFullAuditCycle(reason string) (*db.AuditRun, error) {
+	e.auditMu.Lock()
+	if e.auditProgress.IsRunning {
+		e.auditMu.Unlock()
+		return nil, fmt.Errorf("pełny audyt jest już w trakcie realizacji")
+	}
+	if e.speedTest.IsRunning() || e.bufferbloat.IsRunning() {
+		e.auditMu.Unlock()
+		return nil, fmt.Errorf("inny pomiar przepustowości jest obecnie wykonywany, spróbuj za chwilę")
+	}
+
+	e.auditProgress = AuditProgressStatus{
+		IsRunning:  true,
+		Progress:   2,
+		Step:       1,
+		TotalSteps: 5,
+		Message:    "Inicjalizacja pełnego audytu (metodyka: 3 niezależne serie pomiarowe dla każdego testu)...",
+		StartedAt:  time.Now(),
+	}
+	e.auditMu.Unlock()
+
+	defer func() {
+		e.auditMu.Lock()
+		e.auditProgress.IsRunning = false
+		e.auditMu.Unlock()
+	}()
+
+	updateProgress := func(step, progress int, msg string) {
+		e.auditMu.Lock()
+		e.auditProgress.Step = step
+		e.auditProgress.Progress = progress
+		e.auditProgress.Message = msg
+		e.auditMu.Unlock()
+		log.Printf("[AUDYT] Krok %d/5 (%d%%): %s", step, progress, msg)
+	}
+
+	audit := &db.AuditRun{
+		Timestamp: time.Now(),
+		Reason:    reason,
+	}
+
+	// =========================================================================
+	// KROK 1/5: Pomiar Ping RTT, Jitter, Straty pakietów i MOS (3 serie pomiarowe)
+	// =========================================================================
+	pingTargets := []string{"1.1.1.1", "8.8.8.8"}
+	if e.cfg.RouterIP != "" {
+		pingTargets = append([]string{e.cfg.RouterIP}, pingTargets...)
+	}
+
+	var pingSeriesList []db.PingSeriesDetail
+	var totalAvgPing, totalMinPing, totalMaxPing, totalJitter, totalLoss float64
+	var validPingCount int
+
+	for iter := 1; iter <= 3; iter++ {
+		progressPct := 3 + (iter-1)*5
+		updateProgress(1, progressPct, fmt.Sprintf("Krok 1/5: Badanie opóźnień (Ping), fluktuacji (Jitter) i strat pakietów (Seria %d/3)...", iter))
+
+		var iterAvgPing, iterJitter, iterLoss float64
+		var iterValid int
+
+		for _, pt := range pingTargets {
+			pRes := RunPing(pt, "audit", 4, 1500*time.Millisecond)
+			if pRes.Success {
+				totalAvgPing += pRes.RttAvgMs
+				if totalMinPing == 0 || pRes.RttMinMs < totalMinPing {
+					totalMinPing = pRes.RttMinMs
+				}
+				if pRes.RttMaxMs > totalMaxPing {
+					totalMaxPing = pRes.RttMaxMs
+				}
+				totalJitter += pRes.JitterMs
+				totalLoss += pRes.PacketLoss
+				validPingCount++
+
+				iterAvgPing += pRes.RttAvgMs
+				iterJitter += pRes.JitterMs
+				iterLoss += pRes.PacketLoss
+				iterValid++
+			}
+		}
+
+		if iterValid > 0 {
+			pingSeriesList = append(pingSeriesList, db.PingSeriesDetail{
+				SeriesNum:  iter,
+				AvgRttMs:   iterAvgPing / float64(iterValid),
+				JitterMs:   iterJitter / float64(iterValid),
+				PacketLoss: iterLoss / float64(iterValid),
+			})
+		}
+		if iter < 3 {
+			time.Sleep(300 * time.Millisecond)
+		}
+	}
+
+	if validPingCount > 0 {
+		audit.AvgPingMs = totalAvgPing / float64(validPingCount)
+		audit.MinPingMs = totalMinPing
+		audit.MaxPingMs = totalMaxPing
+		audit.JitterMs = totalJitter / float64(validPingCount)
+		audit.PacketLoss = totalLoss / float64(validPingCount)
+	} else {
+		audit.AvgPingMs = 0
+		audit.PacketLoss = 100.0
+	}
+
+	mos, quality, _ := db.CalculateMOS(audit.AvgPingMs, audit.JitterMs, audit.PacketLoss)
+	audit.MOSScore = mos
+	audit.MOSQuality = quality
+
+	// =========================================================================
+	// KROK 2/5: Benchmark serwerów DNS (3 serie na każdy resolver)
+	// =========================================================================
+	dnsResolvers := []string{"system", "1.1.1.1", "8.8.8.8", "9.9.9.9", "208.67.222.222", "94.140.14.14"}
+	resolverDurations := make(map[string][]float64)
+
+	for iter := 1; iter <= 3; iter++ {
+		progressPct := 18 + (iter-1)*5
+		updateProgress(2, progressPct, fmt.Sprintf("Krok 2/5: Benchmark serwerów DNS - System vs Cloudflare vs Google vs Quad9 (Seria %d/3)...", iter))
+
+		for _, r := range dnsResolvers {
+			dRes := RunDNSCheck("google.com", r)
+			_ = e.store.SaveDNSSample(dRes.ToSample())
+			if dRes.Success {
+				resolverDurations[r] = append(resolverDurations[r], dRes.DurationMs)
+			}
+		}
+		if iter < 3 {
+			time.Sleep(200 * time.Millisecond)
+		}
+	}
+
+	var dnsDetails []db.DNSRunDetail
+	fastestDNS := "system"
+	fastestDNSMs := 99999.0
+
+	for _, r := range dnsResolvers {
+		durations := resolverDurations[r]
+		if len(durations) > 0 {
+			var sum float64
+			for _, d := range durations {
+				sum += d
+			}
+			avgMs := sum / float64(len(durations))
+			dnsDetails = append(dnsDetails, db.DNSRunDetail{
+				Resolver: r,
+				AvgMs:    avgMs,
+			})
+			if avgMs < fastestDNSMs {
+				fastestDNSMs = avgMs
+				fastestDNS = r
+			}
+		}
+	}
+
+	switch fastestDNS {
+	case "system":
+		audit.FastestDNS = "Dostawca ISP (System DNS)"
+	case "1.1.1.1":
+		audit.FastestDNS = "Cloudflare (1.1.1.1)"
+	case "8.8.8.8":
+		audit.FastestDNS = "Google DNS (8.8.8.8)"
+	case "9.9.9.9":
+		audit.FastestDNS = "Quad9 (9.9.9.9)"
+	case "208.67.222.222":
+		audit.FastestDNS = "Cisco OpenDNS (208.67.222.222)"
+	case "94.140.14.14":
+		audit.FastestDNS = "AdGuard DNS (94.140.14.14)"
+	default:
+		audit.FastestDNS = fastestDNS
+	}
+	audit.FastestDNSMs = fastestDNSMs
+
+	// =========================================================================
+	// KROK 3/5: Pomiar przepustowości Speedtest i SLA (3 niezależne próby)
+	// =========================================================================
+	var speedRuns []db.SpeedRunDetail
+	var totalDl, totalUl float64
+	var validSpeedCount int
+
+	for iter := 1; iter <= 3; iter++ {
+		progressPct := 35 + (iter-1)*12
+		updateProgress(3, progressPct, fmt.Sprintf("Krok 3/5: Pomiar przepustowości Speedtest (Próba %d/3: Download & Upload)...", iter))
+
+		speedSample, err := e.speedTest.Run("")
+		if err == nil && speedSample != nil {
+			_ = e.store.SaveSpeedtestSample(*speedSample)
+			totalDl += speedSample.DownloadMbps
+			totalUl += speedSample.UploadMbps
+			validSpeedCount++
+			speedRuns = append(speedRuns, db.SpeedRunDetail{
+				RunNum:       iter,
+				DownloadMbps: speedSample.DownloadMbps,
+				UploadMbps:   speedSample.UploadMbps,
+			})
+			e.evaluateSpeedSLA(speedSample)
+		} else {
+			log.Printf("[AUDYT] Speedtest próba %d/3 ostrzeżenie: %v", iter, err)
+		}
+		if iter < 3 {
+			time.Sleep(500 * time.Millisecond)
+		}
+	}
+
+	if validSpeedCount > 0 {
+		audit.DownloadMbps = totalDl / float64(validSpeedCount)
+		audit.UploadMbps = totalUl / float64(validSpeedCount)
+
+		nomDownStr := e.store.GetSetting("nominal_download_mbps", "300")
+		if nomDown, err := strconv.ParseFloat(nomDownStr, 64); err == nil && nomDown > 0 {
+			audit.SLARealizationPercent = (audit.DownloadMbps / nomDown) * 100.0
+		}
+	} else {
+		log.Printf("[AUDYT] Wszystkie próby Speedtest zakończyły się niepowodzeniem")
+	}
+
+	// =========================================================================
+	// KROK 4/5: Badanie zjawiska Bufferbloat pod obciążeniem (3 serie)
+	// =========================================================================
+	var bbRuns []db.BBRunDetail
+	var totalIdleRtt, totalDlDelta, totalUlDelta float64
+	var validBBCount int
+
+	for iter := 1; iter <= 3; iter++ {
+		progressPct := 71 + (iter-1)*4
+		updateProgress(4, progressPct, fmt.Sprintf("Krok 4/5: Test buforowania pod obciążeniem Bufferbloat (Seria %d/3)...", iter))
+
+		bbSample, err := e.bufferbloat.Run("1.1.1.1")
+		if err == nil && bbSample != nil {
+			_ = e.store.SaveBufferbloatSample(*bbSample)
+			totalIdleRtt += bbSample.IdleRtt
+			totalDlDelta += bbSample.DownloadDelta
+			totalUlDelta += bbSample.UploadDelta
+			validBBCount++
+			bbRuns = append(bbRuns, db.BBRunDetail{
+				RunNum:   iter,
+				Grade:    bbSample.Grade,
+				IdleRtt:  bbSample.IdleRtt,
+				DlDelta:  bbSample.DownloadDelta,
+				UlDelta:  bbSample.UploadDelta,
+			})
+		} else {
+			log.Printf("[AUDYT] Bufferbloat próba %d/3 ostrzeżenie: %v", iter, err)
+		}
+		if iter < 3 {
+			time.Sleep(300 * time.Millisecond)
+		}
+	}
+
+	if validBBCount > 0 {
+		audit.BufferbloatIdleRtt = totalIdleRtt / float64(validBBCount)
+		audit.BufferbloatDlDelta = totalDlDelta / float64(validBBCount)
+		audit.BufferbloatUlDelta = totalUlDelta / float64(validBBCount)
+
+		maxDelta := audit.BufferbloatDlDelta
+		if audit.BufferbloatUlDelta > maxDelta {
+			maxDelta = audit.BufferbloatUlDelta
+		}
+		if maxDelta < 5 {
+			audit.BufferbloatGrade = "A+"
+		} else if maxDelta < 15 {
+			audit.BufferbloatGrade = "A"
+		} else if maxDelta < 30 {
+			audit.BufferbloatGrade = "B"
+		} else if maxDelta < 60 {
+			audit.BufferbloatGrade = "C"
+		} else if maxDelta < 100 {
+			audit.BufferbloatGrade = "D"
+		} else {
+			audit.BufferbloatGrade = "F"
+		}
+	} else {
+		audit.BufferbloatGrade = "B"
+	}
+
+	// =========================================================================
+	// KROK 5/5: MTR Traceroute hop-by-hop (3 serie) & synteza raportu
+	// =========================================================================
+	mtrTarget := e.GetNextAutoMTRTarget("")
+	audit.MTRTarget = mtrTarget
+
+	var mtrRunsList []db.MTRRunDetail
+	var finalHopsCount int
+	var maxLossAcrossRuns float64
+	var worstHopAcrossRuns int
+	var targetLossAcrossRuns float64
+	var validMTRCount int
+
+	for iter := 1; iter <= 3; iter++ {
+		progressPct := 84 + (iter-1)*4
+		updateProgress(5, progressPct, fmt.Sprintf("Krok 5/5: Diagnostyka ścieżki pakietów MTR (Próba %d/3 do %s)...", iter, mtrTarget))
+
+		mtrRun, err := e.mtrSvc.RunMTR(mtrTarget, fmt.Sprintf("Cykl audytowy (Próba %d/3): %s", iter, reason))
+		if err == nil && mtrRun != nil {
+			_, _ = e.store.SaveMTRRun(*mtrRun)
+			finalHopsCount = len(mtrRun.Hops)
+			var maxLossThisRun float64
+			worstHopThisRun := 0
+			var targetLossThisRun float64
+
+			if len(mtrRun.Hops) > 0 {
+				lastHop := mtrRun.Hops[len(mtrRun.Hops)-1]
+				targetLossThisRun = lastHop.LossPercent
+			}
+
+			for _, h := range mtrRun.Hops {
+				if h.LossPercent > maxLossThisRun {
+					maxLossThisRun = h.LossPercent
+					worstHopThisRun = h.HopNum
+				}
+			}
+
+			if maxLossThisRun > maxLossAcrossRuns {
+				maxLossAcrossRuns = maxLossThisRun
+				worstHopAcrossRuns = worstHopThisRun
+			}
+			targetLossAcrossRuns += targetLossThisRun
+			validMTRCount++
+
+			mtrRunsList = append(mtrRunsList, db.MTRRunDetail{
+				RunNum:     iter,
+				Target:     mtrTarget,
+				HopsCount:  len(mtrRun.Hops),
+				TargetLoss: targetLossThisRun,
+				MaxHopLoss: maxLossThisRun,
+				WorstHop:   worstHopThisRun,
+			})
+		} else {
+			log.Printf("[AUDYT] MTR próba %d/3 ostrzeżenie: %v", iter, err)
+		}
+		if iter < 3 {
+			time.Sleep(300 * time.Millisecond)
+		}
+	}
+
+	audit.MTRHopsCount = finalHopsCount
+	audit.MTRMaxLoss = maxLossAcrossRuns
+	audit.MTRWorstHop = worstHopAcrossRuns
+	avgTargetLoss := 0.0
+	if validMTRCount > 0 {
+		avgTargetLoss = targetLossAcrossRuns / float64(validMTRCount)
+	}
+
+	// =========================================================================
+	// Określenie statusu ogólnego - rzetelna ocena operatorska (RFC 6349 / UKE / Rozporządzenie UE 2015/2120)
+	// Ważne: Strata pakietów na węźle pośrednim (np. rate-limiting ICMP na routerze szkieletowym ISP WAN)
+	// przy 0% straty na węźle docelowym NIE JEST awarią łącza abonenckiego.
+	// Pojedynczy brak odpowiedzi na pakiet w tracert (np. 1 z 3 prób = 33.3% z powodu rate-limitingu)
+	// przy zerowej stracie w teście ping nie może fałszywie degradować w pełni sprawnego łącza.
+	// =========================================================================
+	isTargetOutage := avgTargetLoss > 30.0 && audit.PacketLoss > 5.0
+	isCriticalPingLoss := audit.PacketLoss > 10.0
+	isCriticalSLA := audit.SLARealizationPercent > 0 && audit.SLARealizationPercent < 35.0
+	isCriticalMOS := audit.MOSScore < 3.0
+
+	isTargetDegraded := avgTargetLoss > 15.0 && audit.PacketLoss > 1.5
+	isDegradedPingLoss := audit.PacketLoss > 1.0
+	isDegradedSLA := audit.SLARealizationPercent > 0 && audit.SLARealizationPercent < 70.0
+	isDegradedBuffer := audit.BufferbloatGrade == "D" || audit.BufferbloatGrade == "F"
+	isDegradedMOS := audit.MOSScore < 3.8
+
+	if isCriticalPingLoss || isTargetOutage || isCriticalSLA || isCriticalMOS {
+		audit.OverallStatus = "AWARIA / KRYTYCZNA DEGRADACJA"
+	} else if isDegradedPingLoss || isTargetDegraded || isDegradedSLA || isDegradedBuffer || isDegradedMOS {
+		audit.OverallStatus = "POGORSZONA JAKOŚĆ / DEGRADACJA SLA"
+	} else {
+		audit.OverallStatus = "OPTYMALNE (Zgodne z umową)"
+	}
+
+	audit.Summary = fmt.Sprintf("Download: %.1f Mbps (%.1f%% SLA), Upload: %.1f Mbps. Ping śr: %.1f ms (Jitter: %.1f ms, Strata: %.1f%%). Wynik MOS: %.2f (%s). Buforowanie Bufferbloat: Klasa %s. Najszybszy DNS: %s (%.1f ms). MTR do %s: %d przeskoków (cel docelowy: %.1f%% strat).",
+		audit.DownloadMbps, audit.SLARealizationPercent, audit.UploadMbps,
+		audit.AvgPingMs, audit.JitterMs, audit.PacketLoss,
+		audit.MOSScore, audit.MOSQuality,
+		audit.BufferbloatGrade,
+		audit.FastestDNS, audit.FastestDNSMs,
+		audit.MTRTarget, audit.MTRHopsCount, avgTargetLoss,
+	)
+
+	// Zapisz szczegóły serii pomiarowych w JSON
+	detailsObj := db.AuditDetails{
+		PingSeries:      pingSeriesList,
+		SpeedtestRuns:   speedRuns,
+		BufferbloatRuns: bbRuns,
+		DNSRuns:         dnsDetails,
+		MTRRuns:         mtrRunsList,
+	}
+	if b, err := json.Marshal(detailsObj); err == nil {
+		audit.DetailsJSON = string(b)
+	}
+
+	id, err := e.store.SaveAuditRun(audit)
+	if err != nil {
+		log.Printf("[AUDYT] Błąd zapisu audytu w bazie: %v", err)
+	} else {
+		audit.ID = id
+	}
+
+	e.auditMu.Lock()
+	e.auditProgress.Progress = 100
+	e.auditProgress.Step = 5
+	e.auditProgress.IsRunning = false
+	e.auditProgress.ResultID = audit.ID
+	e.auditProgress.Message = "Pełny audyt wielopróbkowy (3x każdy test) zakończony pomyślnie!"
+	e.auditMu.Unlock()
+
+	return audit, nil
+}
+
+func (e *Engine) runAuditLoop() {
+	// Startup grace delay of 90 seconds
+	select {
+	case <-e.ctx.Done():
+		return
+	case <-time.After(90 * time.Second):
+	}
+
+	for {
+		intervalMin := 15
+		if val := e.store.GetSetting("audit_interval_min", "15"); val != "" {
+			if m, err := strconv.Atoi(val); err == nil && m >= 1 {
+				intervalMin = m
+			}
+		}
+
+		if intervalMin > 0 {
+			log.Printf("[ENGINE] Rozpoczynanie zaplanowanego 15-minutowego audytu okresowego...")
+			if _, err := e.RunFullAuditCycle("Zaplanowany cykl okresowy (co " + strconv.Itoa(intervalMin) + " min)"); err != nil {
+				log.Printf("[ENGINE] Błąd zaplanowanego audytu: %v", err)
+			}
+		}
+
+		select {
+		case <-e.ctx.Done():
+			return
+		case <-time.After(time.Duration(intervalMin) * time.Minute):
+		}
+	}
+}
+

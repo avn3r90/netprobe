@@ -1,0 +1,23 @@
+[Unit]
+Description=NetProbe Network Quality Monitor
+After=network.target
+
+[Service]
+Type=simple
+User=root
+WorkingDirectory=/opt/netprobe
+ExecStart=/opt/netprobe/netprobe
+Restart=always
+RestartSec=5
+Environment=PORT=44555
+Environment=DATA_DIR=/opt/netprobe/data
+Environment=ROUTER_IP=192.168.50.1
+Environment=PING_INTERVAL_SEC=10
+Environment=DNS_INTERVAL_SEC=60
+Environment=HTTP_INTERVAL_SEC=60
+Environment=SPEEDTEST_INTERVAL_MIN=240
+Environment=AUTO_MTR_ON_LOSS=true
+Environment=TZ=Europe/Warsaw
+
+[Install]
+WantedBy=multi-user.target

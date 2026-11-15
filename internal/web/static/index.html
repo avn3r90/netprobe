@@ -1,0 +1,1312 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>NetProbe // Telemetria Sieciowa v0.1</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.2/dist/chart.umd.min.js"></script>
+</head>
+<body class="noc-theme">
+  <!-- Scanline / technical grid backdrop -->
+  <div class="grid-backdrop"></div>
+
+  <div class="terminal-shell">
+    <!-- Top Command Bar -->
+    <header class="noc-header">
+      <div class="noc-brand">
+        <div class="radar-box">
+          <div class="radar-sweep"></div>
+          <span class="radar-core"></span>
+        </div>
+        <div class="brand-text">
+          <div class="brand-title">
+            <span>NETPROBE</span>
+            <span class="sys-ver">v0.1.0-NOC</span>
+          </div>
+          <div class="brand-sub">KONSOLA TELEMETRII I DIAGNOSTYKI SIECIOWEJ</div>
+        </div>
+      </div>
+
+      <!-- Live Geo & ISP Readout -->
+      <div class="geo-readout">
+        <div class="readout-item">
+          <span class="readout-label">PUBLIC IP</span>
+          <span class="readout-val mono" id="geoIP">---.---.---.---</span>
+        </div>
+        <div class="readout-divider">/</div>
+        <div class="readout-item">
+          <span class="readout-label">OPERATOR (ISP)</span>
+          <span class="readout-val" id="geoISP">Wykrywanie...</span>
+        </div>
+        <div class="readout-divider">/</div>
+        <div class="readout-item">
+          <span class="readout-label">NAJBLIŻSZY WĘZEŁ</span>
+          <span class="readout-val highlight-cyan" id="geoNode">---</span>
+        </div>
+        <button id="refreshGeoBtn" class="noc-btn-tiny" title="Odśwież parametry lokalizacji">↻</button>
+      </div>
+
+      <!-- Quick Action Controls -->
+      <div class="header-controls">
+        <div class="sampling-pill" id="samplingPill" title="Aktywny tryb próbkowania sieci (co 15 min pełny cykl audytowy)">
+          <span id="samplingPillDot">●</span>
+          <span id="samplingPillText">Próbkowanie: 15 min</span>
+        </div>
+        <button id="btnRunFullAudit" class="action-btn btn-audit-glow" title="Uruchom sekwencyjny pełny cykl audytu diagnostycznego i wygeneruj raport PDF">
+          📑 PEŁNY AUDYT + PDF
+        </button>
+        <button id="btnOpenAuditHistory" class="action-btn btn-history-glow" title="Centrum historii wszystkich pomiarów i cykli 15-minutowych">
+          📊 HISTORIA POMIARÓW
+        </button>
+        <button id="btnExportHistoryPdf" class="action-btn btn-pdf-export" title="Pobierz oficjalny raport reklamacyjny z ostatnich 14 dni w formacie PDF">
+          📄 RAPORT (PDF)
+        </button>
+        <button id="openEventsBtn" class="action-btn btn-events" title="Rejestr zdarzeń sieciowych: awarie, spowolnienia, utraty pakietów">
+          🚨 REJESTR ZDARZEŃ <span class="events-badge" id="eventsBadge">0</span>
+        </button>
+        <button id="openKnowledgeBtn" class="action-btn btn-knowledge" title="Kompendium wiedzy: jak interpretować pomiary i złożyć reklamację u operatora">
+          📘 PIGUŁKA WIEDZY
+        </button>
+        <button id="openSettingsBtn" class="action-btn btn-settings" title="Ustawienia łącza, nominalna przepustowość, progi alertów i retencja">
+          ⚙ KONFIGURACJA & SLA
+        </button>
+        <button id="exportCsvBtn" class="action-btn btn-export" title="Eksportuj surowe dane CSV">
+          CSV ▾
+        </button>
+      </div>
+    </header>
+
+    <!-- LIVE NETWORK TOPOLOGY PIPELINE (Wizualna ścieżka pakietu) -->
+    <section class="topology-stage">
+      <div class="topology-header">
+        <span class="stage-tag">TOPOLOGIA POŁĄCZENIA // STAN W CZASIE RZECZYWISTYM</span>
+        <div class="topology-status-bar">
+          <button id="runBufferbloatBtn" class="action-btn btn-bufferbloat" title="Wykonaj test opóźnienia pod obciążeniem (Bufferbloat Grade A+..F)">
+            <span class="btn-dot pulse-purple"></span> BUFFERBLOAT
+          </button>
+          <button id="runSpeedtestBtn" class="action-btn btn-speed" title="Wykonaj natychmiastowy pomiar prędkości pobierania i wysyłania">
+            <span class="btn-dot pulse-blue"></span> TEST PRĘDKOŚCI
+          </button>
+          <button id="runMtrBtn" class="action-btn btn-mtr" title="Wykonaj natychmiastowe badanie trasy przeskok po przeskoku">
+            <span class="btn-dot pulse-amber"></span> TRASA MTR
+          </button>
+          <div class="global-status-tag" id="globalStatusTag">
+            <span class="status-indicator"></span>
+            <span id="globalStatusText">STAN: ANALIZA...</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="topology-pipeline">
+        <!-- Node 1: Host -->
+        <div class="topo-node active" id="nodeHost">
+          <div class="node-icon">💻</div>
+          <div class="node-info">
+            <span class="node-title">LOKALNY HOST</span>
+            <span class="node-sub">Ten terminal</span>
+          </div>
+          <div class="node-metric metric-ok">0.0 ms</div>
+        </div>
+
+        <div class="topo-link" id="linkHostToRouter">
+          <div class="link-line"></div>
+          <span class="link-label">Wi-Fi / LAN</span>
+        </div>
+
+        <!-- Node 2: Router Domowy -->
+        <div class="topo-node active" id="nodeRouter">
+          <div class="node-icon">📡</div>
+          <div class="node-info">
+            <span class="node-title">ROUTER DOMOWY</span>
+            <span class="node-sub mono" id="topoRouterIP">192.168.50.1</span>
+          </div>
+          <div class="node-metric" id="topoRouterPing">-- ms</div>
+        </div>
+
+        <div class="topo-link" id="linkRouterToIsp">
+          <div class="link-line"></div>
+          <span class="link-label">Pętla dostępowa</span>
+        </div>
+
+        <!-- Node 3: Dostawca ISP (Warszawa) -->
+        <div class="topo-node active" id="nodeISP">
+          <div class="node-icon">🏢</div>
+          <div class="node-info">
+            <span class="node-title">BRAMA ISP (REGIONALNA)</span>
+            <span class="node-sub" id="topoIspName">Warszawa PoP</span>
+          </div>
+          <div class="node-metric" id="topoNearestPing">-- ms</div>
+        </div>
+
+        <div class="topo-link" id="linkIspToWan">
+          <div class="link-line"></div>
+          <span class="link-label">Backbone Internetu</span>
+        </div>
+
+        <!-- Node 4: Świat (Cloudflare / Google) -->
+        <div class="topo-node active" id="nodeWAN">
+          <div class="node-icon">🌐</div>
+          <div class="node-info">
+            <span class="node-title">INTERNET (1.1.1.1)</span>
+            <span class="node-sub">Globalny Anycast</span>
+          </div>
+          <div class="node-metric" id="topoWanPing">-- ms</div>
+        </div>
+      </div>
+
+      <!-- Active Incident Alert Banner inside Topology -->
+      <div id="incidentBanner" class="alert-strip hidden">
+        <div class="alert-led"></div>
+        <div class="alert-body">
+          <strong id="incidentTitle">WYKRYTO ZAKŁÓCENIE:</strong>
+          <span id="incidentDesc">Trwa weryfikacja parametrów...</span>
+        </div>
+        <div class="alert-origin" id="incidentCauseBadge">AWARIA OPERATORA ISP</div>
+      </div>
+    </section>
+
+    <!-- Telemetry Control Strip & KPI Ribbon -->
+    <div class="telemetry-bar">
+      <!-- KPI Ribbon -->
+      <div class="kpi-ribbon">
+        <div class="ribbon-cell clickable-cell" id="ribbonPingCell" title="Kliknij, aby otworzyć historię opóźnień (RTT) i wykres stabilności">
+          <span class="cell-label">ŚR. OPÓŹNIENIE</span>
+          <span class="cell-num mono" id="kpiAvgPing">-- ms</span>
+          <span class="cell-hint mono" id="kpiPingDetail">min: - / max: -</span>
+        </div>
+        <div class="ribbon-cell clickable-cell" id="ribbonJitterCell" title="Kliknij, aby otworzyć analitykę fluktuacji i zmienności pingu (Jitter)">
+          <span class="cell-label">JITTER (ZMIENNOŚĆ)</span>
+          <span class="cell-num mono" id="kpiAvgJitter">±-- ms</span>
+          <span class="cell-hint">Stabilność pakietów</span>
+        </div>
+        <div class="ribbon-cell clickable-cell" id="ribbonLossCell" title="Kliknij, aby otworzyć historię utraty pakietów, wskaźnik uptime i listę awarii">
+          <span class="cell-label">UTRATA PAKIETÓW</span>
+          <span class="cell-num mono" id="kpiPacketLoss">0.00%</span>
+          <span class="cell-hint" id="kpiUptime">Uptime: 100%</span>
+        </div>
+        <div class="ribbon-cell clickable-cell" id="ribbonSpeedCell" title="Kliknij, aby otworzyć historię pomiarów prędkości i weryfikację kontraktu SLA">
+          <span class="cell-label">PRZEPUSTOWOŚĆ (SLA)</span>
+          <span class="cell-num mono" id="kpiSpeed">↓-- / ↑--</span>
+          <span class="cell-hint" id="kpiSpeedDetail">Nominalnie: 300 / 50 Mbps</span>
+        </div>
+        <div class="ribbon-cell clickable-cell" id="ribbonDnsCell" title="Kliknij, aby otworzyć ranking i benchmark resolverów DNS (System vs Cloudflare vs Google vs Quad9)">
+          <span class="cell-label">RESOLV DNS ⚡</span>
+          <span class="cell-num mono" id="kpiDNS">-- ms</span>
+          <span class="cell-hint" id="kpiDNSHint">Porównaj resolvery</span>
+        </div>
+        <div class="ribbon-cell clickable-cell" id="ribbonMosCell" title="Kliknij, aby otworzyć analitykę jakości głosu i gamingu MOS (ITU-T G.107)">
+          <span class="cell-label">JAKOŚĆ MOS (VOIP/GRY)</span>
+          <span class="cell-num mono" id="kpiMos">-- / 4.5</span>
+          <span class="cell-hint" id="kpiMosQuality">Klasa: Obliczanie...</span>
+        </div>
+        <div class="ribbon-cell clickable-cell" id="ribbonBufferbloatCell" title="Kliknij, aby wyświetlić szczegóły testu opóźnienia pod obciążeniem (Bufferbloat)">
+          <span class="cell-label">BUFFERBLOAT GRADE</span>
+          <div class="grade-cell-content">
+            <span class="grade-badge-sm grade-pending" id="kpiBufferbloatGrade">--</span>
+            <span class="cell-num mono" id="kpiBufferbloatDelta">+-- ms</span>
+          </div>
+          <span class="cell-hint" id="kpiBufferbloatHint">Latency under load</span>
+        </div>
+      </div>
+
+      <!-- Time Range Pills -->
+      <div class="range-switch">
+        <button class="pill-btn" data-range="1h">1H</button>
+        <button class="pill-btn" data-range="6h">6H</button>
+        <button class="pill-btn active" data-range="24h">24H</button>
+        <button class="pill-btn" data-range="7d">7D</button>
+        <button class="pill-btn" data-range="30d">14D</button>
+      </div>
+    </div>
+
+    <!-- Main Workspace: Asymmetric 2-Column Grid -->
+    <div class="workspace-grid">
+      <!-- Left Column: 4 Master Telemetry Panels -->
+      <main class="main-telemetry-col">
+        <!-- 1. Master Ping Latency Panel -->
+        <section class="ops-panel">
+          <div class="panel-head">
+            <div class="panel-title-group">
+              <span class="panel-icon">📈</span>
+              <h3>1. TELEMETRIA OPÓŹNIEŃ I STABILNOŚCI TRANSMISJI</h3>
+            </div>
+            <div class="panel-actions-group">
+              <div class="panel-legend-pills">
+                <span class="legend-chip color-router">● Router</span>
+                <span class="legend-chip color-nearest">● ISP</span>
+                <span class="legend-chip color-wan">● 1.1.1.1</span>
+                <span class="legend-chip color-custom">● Własne</span>
+              </div>
+              <button class="btn-expand" data-modal="modalPing" title="Otwórz pełny widok analityczny ze statystykami i filtrem celów">
+                ⛶ PEŁNY WIDOK
+              </button>
+            </div>
+          </div>
+          <div class="chart-canvas-box" style="height: 290px;">
+            <canvas id="pingChart"></canvas>
+          </div>
+        </section>
+
+        <!-- Secondary Row: 2. Packet Loss & 3. Speedtest SLA -->
+        <div class="two-col-row">
+          <!-- 2. Packet Loss Panel -->
+          <section class="ops-panel">
+            <div class="panel-head">
+              <div class="panel-title-group">
+                <span class="panel-icon">📉</span>
+                <div>
+                  <h3>2. UTRATA PAKIETÓW (PACKET LOSS %)</h3>
+                  <span class="panel-sub mono" style="font-size: 0.65rem; color: #94a3b8;">Próbki ICMP (3 pakiety/cel) // 100% = brak odpowiedzi (Timeout)</span>
+                </div>
+              </div>
+              <button class="btn-expand" data-modal="modalLoss" title="Analiza momentów zerwań i korelacja">
+                ⛶ ANALIZA
+              </button>
+            </div>
+            <div class="chart-canvas-box" style="height: 200px;">
+              <canvas id="lossChart"></canvas>
+            </div>
+          </section>
+
+          <!-- 3. Speedtest & SLA Panel -->
+          <section class="ops-panel">
+            <div class="panel-head">
+              <div class="panel-title-group">
+                <span class="panel-icon">⚡</span>
+                <h3>3. PRZEPUSTOWOŚĆ I KONTRAKT SLA</h3>
+              </div>
+              <button class="btn-expand" data-modal="modalSpeed" title="Powiększ i zobacz kalkulator pobierania oraz realizację umowy">
+                ⛶ ANALIZA SLA
+              </button>
+            </div>
+            <div class="chart-canvas-box" style="height: 200px;">
+              <canvas id="speedChart"></canvas>
+            </div>
+          </section>
+        </div>
+
+        <!-- 4. MTR Route Diagnostics Matrix -->
+        <section class="ops-panel">
+          <div class="panel-head">
+            <div class="panel-title-group">
+              <span class="panel-icon">🔍</span>
+              <div>
+                <h3>4. DIAGNOSTYKA TRAS // MTR TRACEROUTE HOP-BY-HOP</h3>
+                <span class="panel-sub mono" id="mtrSummaryText">Kliknij wiersz próbkowania, aby rozwinąć pełną listę przeskoków</span>
+              </div>
+            </div>
+            <div class="panel-actions-group" style="display:flex; align-items:center; gap:0.5rem; flex-wrap:wrap;">
+              <div style="display:flex; align-items:center; gap:0.35rem;">
+                <span class="mono" style="font-size:0.68rem; color:var(--text-muted);">CEL:</span>
+                <select id="mtrTargetSelect" class="ops-input mono" style="padding:0.25rem 0.5rem; font-size:0.75rem; min-width:130px; height:auto;"></select>
+              </div>
+              <button id="sectionRunMtrBtn" class="action-btn btn-mtr" title="Wykonaj badanie trasy MTR do wybranego celu">
+                <span class="btn-dot pulse-amber"></span> TRASA MTR
+              </button>
+              <button class="btn-expand" data-modal="modalMTR" title="Uruchom MTR do dowolnego wpisanego celu i zbadaj trasę">
+                ⛶ DOWOLNY CEL
+              </button>
+            </div>
+          </div>
+          <div class="mtr-runs-accordion" id="mtrRunsList">
+            <div class="matrix-empty">Brak danych MTR. Kliknij przycisk „TRASA MTR” u góry.</div>
+          </div>
+        </section>
+      </main>
+
+      <!-- Right Column: Target Switchboard & Incident Ledger -->
+      <aside class="side-ops-col">
+        <!-- Target Switchboard -->
+        <section class="ops-panel">
+          <div class="panel-head">
+            <div class="panel-title-group">
+              <span class="panel-icon">🎯</span>
+              <h3>CELE POMIAROWE</h3>
+            </div>
+            <span class="panel-count mono" id="targetsCount">--</span>
+          </div>
+          <div class="switchboard-mode-bar">
+            <span class="mode-label">TRYB:</span>
+            <span class="mode-val mono" id="testModeBadge">WSZYSTKIE CELE</span>
+          </div>
+
+          <div class="switchboard-list" id="targetsList">
+            <div class="matrix-empty">Ładowanie celów...</div>
+          </div>
+
+          <!-- Add Target Inline Box -->
+          <form id="addTargetForm" class="add-target-box">
+            <div class="input-row">
+              <input type="text" id="targetHostInput" class="ops-input mono" placeholder="IP lub domena (np. 1.1.1.2, vpn.domena.pl)" required>
+            </div>
+            <div class="input-row">
+              <input type="text" id="targetLabelInput" class="ops-input" placeholder="Etykieta (np. VPN Biuro)">
+              <button type="submit" class="ops-btn-add">+ DODAJ</button>
+            </div>
+          </form>
+        </section>
+
+        <!-- Incident Ledger Quick Overview & Access -->
+        <section class="ops-panel">
+          <div class="panel-head">
+            <div class="panel-title-group">
+              <span class="panel-icon">🚨</span>
+              <h3>REJESTR ZDARZEŃ</h3>
+            </div>
+            <button class="btn-expand" id="quickOpenEventsBtn" title="Otwórz pełny dziennik zdarzeń w dużym widoku">
+              ⛶ PEŁNY DZIENNIK
+            </button>
+          </div>
+          <p class="panel-desc">Historia awarii, spadków SLA i przerw w dostawie</p>
+          <div class="side-events-stats">
+            <div class="side-evt-chip chip-persistent" title="Awarie trwające powyżej 1 minuty (do reklamacji)">
+              <span class="chip-num" id="sideEvtPersistent">0</span>
+              <span class="chip-lbl">🔴 Trwałe</span>
+            </div>
+            <div class="side-evt-chip chip-transient" title="Chwilowe dropy poniżej 1 minuty">
+              <span class="chip-num" id="sideEvtTransient">0</span>
+              <span class="chip-lbl">⚡ Chwilowe</span>
+            </div>
+            <div class="side-evt-chip chip-sla" title="Spadki prędkości pobierania poniżej SLA">
+              <span class="chip-num" id="sideEvtSla">0</span>
+              <span class="chip-lbl">📉 SLA</span>
+            </div>
+          </div>
+          <div id="sideRecentIncidentBox" class="side-recent-box">
+            <span class="side-recent-status">Ładowanie zdarzeń...</span>
+          </div>
+          <button type="button" id="sideOpenEventsBtn" class="action-btn btn-events" style="width: 100%; justify-content: center; margin-top: 0.75rem; padding: 0.55rem;">
+            🚨 PRZEGLĄDAJ ZDARZENIA (<span id="sideEvtTotal">0</span>)
+          </button>
+          <span id="incidentsCount" class="hidden">0</span>
+        </section>
+      </aside>
+    </div>
+
+    <!-- Footer System Status -->
+    <footer class="noc-footer">
+      <div class="footer-left">
+        <span class="status-live-dot"></span>
+        <span id="daemonStatusText">DAEMON NETPROBE AKTYWNY // PRÓBKOWANIE CO 10S // RETENCJA DANYCH: 14 DNI</span>
+      </div>
+      <div class="footer-right mono" id="lastUpdated">
+        AKTUALIZACJA: --:--:--
+      </div>
+    </footer>
+  </div>
+
+  <!-- ===================================================================
+       MODAL 1: PEŁNY WIDOK OPÓŹNIEŃ & JITTER (PING DEEP DIVE)
+       =================================================================== -->
+  <div class="modal-overlay hidden" id="modalPing">
+    <div class="modal-window modal-wide">
+      <div class="modal-head">
+        <div class="modal-title-box">
+          <span class="modal-icon">📈</span>
+          <div>
+            <h3>ANALITYKA OPÓŹNIEŃ (RTT & JITTER) // WIDOK ROZSZERZONY</h3>
+            <span class="modal-sub">Szczegółowy przegląd stabilności i wahań opóźnienia w czasie</span>
+          </div>
+        </div>
+        <button class="modal-close-btn" data-close="modalPing">✕</button>
+      </div>
+      <div class="modal-body">
+        <!-- Target Filter Chips -->
+        <div class="filter-chip-bar" id="pingTargetFilterBar">
+          <span class="chip-label">FILTRUJ CEL:</span>
+          <button class="chip-btn active" data-filter="all">Wszystkie cele</button>
+          <button class="chip-btn" data-filter="router">Router domowy</button>
+          <button class="chip-btn" data-filter="nearest">Węzeł ISP</button>
+          <button class="chip-btn" data-filter="dns">Internet (1.1.1.1)</button>
+          <button class="chip-btn" data-filter="custom">Własne cele</button>
+        </div>
+
+        <div class="modal-chart-box" style="height: 380px;">
+          <canvas id="modalPingCanvas"></canvas>
+        </div>
+
+        <!-- Detailed Statistical Metrics Grid -->
+        <div class="deep-stats-grid" id="pingDeepStatsGrid">
+          <div class="deep-stat-cell">
+            <span class="d-label">MINIMALNY PING</span>
+            <span class="d-val mono" id="modalMinPing">-- ms</span>
+          </div>
+          <div class="deep-stat-cell">
+            <span class="d-label">ŚREDNI PING (RTT)</span>
+            <span class="d-val mono" id="modalAvgPing">-- ms</span>
+          </div>
+          <div class="deep-stat-cell">
+            <span class="d-label">PERCENTYL P95</span>
+            <span class="d-val mono" id="modalP95Ping">-- ms</span>
+          </div>
+          <div class="deep-stat-cell">
+            <span class="d-label">MAKSYMALNY SPIKE</span>
+            <span class="d-val mono" id="modalMaxPing">-- ms</span>
+          </div>
+          <div class="deep-stat-cell">
+            <span class="d-label">ŚREDNI JITTER</span>
+            <span class="d-val mono" id="modalJitterPing">±-- ms</span>
+          </div>
+          <div class="deep-stat-cell" id="modalMosStatCard">
+            <span class="d-label">JAKOŚĆ TRANSMISJI (MOS)</span>
+            <span class="d-val mono" id="modalMosPing">-- / 4.5</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================================================================
+       MODAL 2: PEŁNY WIDOK UTRATY PAKIETÓW (PACKET LOSS DEEP DIVE)
+       =================================================================== -->
+  <div class="modal-overlay hidden" id="modalLoss">
+    <div class="modal-window">
+      <div class="modal-head">
+        <div class="modal-title-box">
+          <span class="modal-icon">📉</span>
+          <div>
+            <h3>ANALIZA UTRATY PAKIETÓW (PACKET LOSS %) // WIDOK ROZSZERZONY</h3>
+            <span class="modal-sub">Identyfikacja dokładnych momentów zerwań i zrzucania pakietów</span>
+          </div>
+        </div>
+        <button class="modal-close-btn" data-close="modalLoss">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="modal-chart-box" style="height: 300px;">
+          <canvas id="modalLossCanvas"></canvas>
+        </div>
+        <div class="deep-stats-grid" style="margin-top: 1rem;">
+          <div class="deep-stat-cell">
+            <span class="d-label">ŚREDNIA UTRATA</span>
+            <span class="d-val mono" id="modalAvgLoss">-- %</span>
+          </div>
+          <div class="deep-stat-cell">
+            <span class="d-label">ŁĄCZNY CZAS ZERWAŃ</span>
+            <span class="d-val mono" id="modalLossDowntime">-- sek</span>
+          </div>
+          <div class="deep-stat-cell">
+            <span class="d-label">LICZBA INCYDENTÓW</span>
+            <span class="d-val mono" id="modalLossIncidents">--</span>
+          </div>
+          <div class="deep-stat-cell">
+            <span class="d-label">DOSTĘPNOŚĆ (UPTIME)</span>
+            <span class="d-val mono highlight-cyan" id="modalLossUptime">-- %</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================================================================
+       MODAL 3: PEŁNY WIDOK PRZEPUSTOWOŚCI I SLA (SPEEDTEST & SLA DEEP DIVE)
+       =================================================================== -->
+  <div class="modal-overlay hidden" id="modalSpeed">
+    <div class="modal-window modal-wide">
+      <div class="modal-head">
+        <div class="modal-title-box">
+          <span class="modal-icon">⚡</span>
+          <div>
+            <h3>PRZEPUSTOWOŚĆ, REALIZACJA KONTRAKTU SLA I TRANSFERY</h3>
+            <span class="modal-sub">Porównanie z prędkością nominalną i estymator czasu pobierania plików</span>
+          </div>
+        </div>
+        <button class="modal-close-btn" data-close="modalSpeed">✕</button>
+      </div>
+      <div class="modal-body">
+        <!-- Contract vs Reality Cards -->
+        <div class="sla-comparison-card">
+          <div class="sla-card-left">
+            <div class="sla-badge" id="slaRealizationBadge">REALIZACJA: --% KONTRAKTU</div>
+            <div class="sla-speeds">
+              <div class="sla-speed-item">
+                <span class="sla-lbl">POBIERANIE (DOWNLOAD)</span>
+                <span class="sla-val mono" id="slaMeasuredDown">-- Mbps</span>
+                <span class="sla-sub mono" id="slaNominalDown">z deklarowanych 300 Mbps</span>
+              </div>
+              <div class="sla-speed-item">
+                <span class="sla-lbl">WYSYŁANIE (UPLOAD)</span>
+                <span class="sla-val mono" id="slaMeasuredUp">-- Mbps</span>
+                <span class="sla-sub mono" id="slaNominalUp">z deklarowanych 50 Mbps</span>
+              </div>
+            </div>
+          </div>
+          <div class="sla-card-right">
+            <h4>KALKULATOR RZECZYWISTYCH TRANSFERÓW:</h4>
+            <div class="calc-row">
+              <span>Maksymalny transfer teoretyczny:</span>
+              <strong class="mono" id="calcTheoMBs">37.5 MB/s</strong>
+            </div>
+            <div class="calc-row">
+              <span>Maksymalny transfer praktyczny (TCP/IP 94%):</span>
+              <strong class="mono highlight-cyan" id="calcRealMBs">35.2 MB/s</strong>
+            </div>
+            <div class="transfer-time-pills">
+              <span class="t-pill">Plik 1 GB: <strong class="mono" id="calcTime1GB">~29s</strong></span>
+              <span class="t-pill">Wideo 10 GB: <strong class="mono" id="calcTime10GB">~4.8 min</strong></span>
+              <span class="t-pill">Gra 50 GB: <strong class="mono" id="calcTime50GB">~24 min</strong></span>
+              <span class="t-pill">Gra 100 GB: <strong class="mono" id="calcTime100GB">~48 min</strong></span>
+            </div>
+          </div>
+        </div>
+
+        <div class="modal-chart-box" style="height: 250px; margin-top: 1rem;">
+          <canvas id="modalSpeedCanvas"></canvas>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================================================================
+       MODAL 4: PEŁNY WIDOK DIAGNOSTYKI MTR TRACEROUTE
+       =================================================================== -->
+  <div class="modal-overlay hidden" id="modalMTR">
+    <div class="modal-window modal-wide">
+      <div class="modal-head">
+        <div class="modal-title-box">
+          <span class="modal-icon">🔍</span>
+          <div>
+            <h3>DIAGNOSTYKA MTR // TRACEROUTE ROZSZERZONY</h3>
+            <span class="modal-sub">Badanie trasy pakietu przeskok po przeskoku z wykrywaniem wąskich gardeł</span>
+          </div>
+        </div>
+        <button class="modal-close-btn" data-close="modalMTR">✕</button>
+      </div>
+      <div class="modal-body">
+        <!-- Interactive Trigger Custom Host -->
+        <div class="mtr-trigger-bar">
+          <input type="text" id="modalMtrTargetInput" class="ops-input mono" placeholder="Podaj dowolny cel (np. 1.1.1.1, google.pl, vpn.twojadomena.pl)" value="1.1.1.1">
+          <button id="modalRunMtrBtn" class="action-btn btn-mtr">
+            <span class="btn-dot pulse-amber"></span> URUCHOM MTR DO TEGO CELU
+          </button>
+        </div>
+
+        <div class="matrix-table-wrap" style="max-height: 420px; margin-top: 1rem;">
+          <table class="matrix-table" id="modalMtrTable">
+            <thead>
+              <tr>
+                <th style="width: 60px;">HOP</th>
+                <th>ADRES IP / NAZWA HOSTA BRAMY</th>
+                <th style="width: 100px;">STRATA %</th>
+                <th style="width: 80px;">WYSŁANO</th>
+                <th style="width: 105px;">ŚR. OPÓŹNIENIE</th>
+                <th style="width: 95px;">NAJLEPSZY</th>
+                <th style="width: 95px;">NAJGORSZY</th>
+                <th>DIAGNOZA PRZESKOKU</th>
+              </tr>
+            </thead>
+            <tbody id="modalMtrTableBody">
+              <tr><td colspan="8" class="matrix-empty">Wczytywanie szczegółów MTR...</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================================================================
+       MODAL 5: KONFIGURACJA ŁĄCZA, PROGI ALERTÓW I USTAWIENIA SLA
+       =================================================================== -->
+  <div class="modal-overlay hidden" id="modalSettings">
+    <div class="modal-window">
+      <div class="modal-head">
+        <div class="modal-title-box">
+          <span class="modal-icon">⚙</span>
+          <div>
+            <h3>KONFIGURACJA PARAMETRÓW ŁĄCZA, KRYTERIÓW AWARII I RETENCJI</h3>
+            <span class="modal-sub">Zdefiniuj umowę z operatorem, częstotliwość próbkowania i progi degradacji</span>
+          </div>
+        </div>
+        <button class="modal-close-btn" data-close="modalSettings">✕</button>
+      </div>
+      <div class="modal-body">
+        <!-- Baner powitalny przy pierwszym uruchomieniu -->
+        <div id="firstRunWelcomeBanner" class="first-run-banner hidden" style="background:rgba(6,182,212,0.12); border:1px solid rgba(6,182,212,0.4); border-radius:6px; padding:0.85rem 1.1rem; margin-bottom:1.25rem; display:flex; align-items:center; gap:0.85rem;">
+          <span style="font-size:1.6rem; line-height:1;">🚀</span>
+          <div>
+            <div style="font-weight:700; color:#38bdf8; font-size:0.85rem; letter-spacing:0.3px;">WITAJ W NETPROBE — PIERWSZA KONFIGURACJA ŁĄCZA</div>
+            <div style="font-size:0.74rem; color:#cbd5e1; margin-top:3px; line-height:1.4;">Zdefiniuj deklarowane w umowie prędkości pobierania (Download) i wysyłania (Upload). Pozwoli to systemowi automatycznie weryfikować SLA, wykrywać nienależyte wykonanie umowy wg norm UKE i generować certyfikowane raporty dowodowe.</div>
+          </div>
+        </div>
+
+        <form id="settingsForm" class="settings-grid-form">
+          <!-- Sekcja 1: Prędkość nominalna -->
+          <div class="settings-group">
+            <h4 class="group-title">1. PARAMETRY KONTRAKTU (PRZEPUSTOWOŚĆ NOMINALNA)</h4>
+            <div class="form-row-two">
+              <div class="field-box">
+                <label for="setNominalDown">Pobieranie (Download Mbps):</label>
+                <input type="number" id="setNominalDown" class="ops-input mono" min="1" max="10000" value="300" required>
+                <span class="field-hint">Deklarowana prędkość pobierania z umowy z operatorem</span>
+              </div>
+              <div class="field-box">
+                <label for="setNominalUp">Wysyłanie (Upload Mbps):</label>
+                <input type="number" id="setNominalUp" class="ops-input mono" min="1" max="10000" value="50" required>
+                <span class="field-hint">Deklarowana prędkość wysyłania z umowy</span>
+              </div>
+            </div>
+            <!-- Live Calculated Transfer Rates -->
+            <div class="calc-preview-box">
+              <span>⚡ Przeliczenie na prędkość pobierania plików:</span>
+              <strong class="mono highlight-cyan" id="calcPreviewText">Maksymalny transfer: ~35.2 MB/s (plik 1 GB w ~29 sek)</strong>
+            </div>
+          </div>
+
+          <!-- Sekcja 2: Częstotliwość próbkowania i Tryb Nocny -->
+          <div class="settings-group">
+            <h4 class="group-title">2. CZĘSTOTLIWOŚĆ PRÓBKOWANIA I TRYB NOCNY</h4>
+            <div class="form-row-two">
+              <div class="field-box">
+                <label for="setPingInterval">Próbkowanie w ciągu dnia:</label>
+                <select id="setPingInterval" class="ops-input mono">
+                  <option value="60">Co 1 minutę (60s)</option>
+                  <option value="120">Co 2 minuty (120s)</option>
+                  <option value="180" selected>Co 3 minuty (180s - zalecane)</option>
+                  <option value="300">Co 5 minut (300s)</option>
+                </select>
+                <span class="field-hint">Standardowy interwał badania łącza w ciągu dnia</span>
+              </div>
+              <div class="field-box">
+                <label for="setTestMode">Tryb wyboru celów:</label>
+                <select id="setTestMode" class="ops-input">
+                  <option value="all" selected>Testuj na wszystkich celach (zalecane + własne)</option>
+                  <option value="selected">Testuj tylko na włączonych (ptaszkami) celach</option>
+                </select>
+                <span class="field-hint">Zakres celów poddawanych badaniu</span>
+              </div>
+            </div>
+
+            <div class="form-row-two" style="margin-top: 0.85rem;">
+              <div class="field-box">
+                <label for="setAuditInterval">Cykliczny audyt pełny (co 15 min):</label>
+                <select id="setAuditInterval" class="ops-input mono">
+                  <option value="15" selected>Co 15 minut (Zalecany standard UKE)</option>
+                  <option value="30">Co 30 minut</option>
+                  <option value="60">Co 1 godzinę</option>
+                  <option value="0">Tylko na żądanie (ręcznie)</option>
+                </select>
+                <span class="field-hint">Sekwencyjne wywoływanie każdego testu (Ping, DNS, Speedtest, Bufferbloat, MTR) i zapis do historii</span>
+              </div>
+            </div>
+
+            <!-- Sekcja wzmożonego próbkowania nocnego -->
+            <div style="margin-top: 1rem; padding-top: 0.85rem; border-top: 1px solid rgba(255,255,255,0.06);">
+              <div style="display: flex; align-items: center; gap: 0.5rem; margin-bottom: 0.65rem;">
+                <input type="checkbox" id="setNightEnabled" class="target-check-toggle" checked>
+                <label for="setNightEnabled" style="font-weight: 700; color: #c084fc; cursor: pointer;">
+                  🌙 Włącz wzmożone próbkowanie w godzinach nocnych (Off-peak)
+                </label>
+              </div>
+              <div class="form-row-three">
+                <div class="field-box">
+                  <label for="setNightStartHour">Od godziny (wieczór):</label>
+                  <input type="number" id="setNightStartHour" class="ops-input mono" min="0" max="23" value="23" required>
+                  <span class="field-hint">Godzina rozpoczęcia (np. 23 = 23:00)</span>
+                </div>
+                <div class="field-box">
+                  <label for="setNightEndHour">Do godziny (rano):</label>
+                  <input type="number" id="setNightEndHour" class="ops-input mono" min="0" max="23" value="7" required>
+                  <span class="field-hint">Godzina zakończenia (np. 7 = 07:00)</span>
+                </div>
+                <div class="field-box">
+                  <label for="setNightInterval">Interwał nocny:</label>
+                  <select id="setNightInterval" class="ops-input mono">
+                    <option value="30">Co 30 sekund (30s)</option>
+                    <option value="60" selected>Co 1 minutę (60s - zalecane)</option>
+                    <option value="120">Co 2 minuty (120s)</option>
+                  </select>
+                  <span class="field-hint">Gęstsze próbkowanie gdy domownicy śpią</span>
+                </div>
+              </div>
+              <p class="field-hint" style="color: #94a3b8; margin-top: 0.5rem;">
+                W godzinach nocnych sieć domowa jest bezczynna – pozwala to bezdyskusyjnie wykryć i udowodnić usterki techniczne, nocne restarty sesji oraz degradację operatora.
+              </p>
+            </div>
+          </div>
+
+          <!-- Sekcja 3: Kryteria Awarii i Degradacji SLA -->
+          <div class="settings-group">
+            <h4 class="group-title">3. KRYTERIA AWARII I DEGRADACJI JAKOŚCI (SLA)</h4>
+            <div class="form-row-three">
+              <div class="field-box">
+                <label for="setPingThreshold">Próg wysokiego pingu (ms):</label>
+                <input type="number" id="setPingThreshold" class="ops-input mono" min="10" max="1000" value="60" required>
+                <span class="field-hint">Powyżej tej wartości rejestrowany jest incydent HIGH_LATENCY</span>
+              </div>
+              <div class="field-box">
+                <label for="setLossThreshold">Próg utraty pakietów (%):</label>
+                <input type="number" id="setLossThreshold" class="ops-input mono" min="1" max="100" value="5" required>
+                <span class="field-hint">Powyżej tej wartości rejestrowany jest incydent PACKET_LOSS</span>
+              </div>
+              <div class="field-box">
+                <label for="setSpeedThreshold">Minimalny % prędkości z umowy (%):</label>
+                <input type="number" id="setSpeedThreshold" class="ops-input mono" min="10" max="99" value="70" required>
+                <span class="field-hint">Jeśli Speedtest wykaże mniej niż np. 70% z umowy, rejestrowana jest degradacja</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Sekcja 4: Diagnostyka tras (MTR) -->
+          <div class="settings-group">
+            <h4 class="group-title">4. DIAGNOSTYKA TRAS TRACEROUTE (MTR)</h4>
+            <div class="form-row-two">
+              <div class="field-box">
+                <label for="setMtrTarget">Domyślny cel badania MTR:</label>
+                <input type="text" id="setMtrTarget" class="ops-input mono" placeholder="1.1.1.1 lub 8.8.8.8 lub domena" value="1.1.1.1" required>
+                <span class="field-hint">Adres docelowy wywoływany przyciskiem TRASA MTR</span>
+              </div>
+              <div class="field-box">
+                <label for="setAutoMtrMode">Automatyczny MTR przy awarii/utracie pakietów:</label>
+                <select id="setAutoMtrMode" class="ops-input mono">
+                  <option value="failed" selected>Do celu, który utracił pakiety (np. 9.9.9.9)</option>
+                  <option value="default">Zawsze do domyślnego celu MTR</option>
+                  <option value="disabled">Wyłączony</option>
+                </select>
+                <span class="field-hint">Automatyczny hop-by-hop traceroute w momencie wystąpienia usterki</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Sekcja 5: Retencja danych -->
+          <div class="settings-group">
+            <h4 class="group-title">5. RETENCJA DANYCH I OCHRONA DYSKU</h4>
+            <p class="field-hint" style="color: #94a3b8;">
+              Baza danych SQLite przechowuje historię przez <strong>maksymalnie 14 dni</strong>. Starsze próbki są automatycznie usuwane w tle, a plik WAL jest obcinany (TRUNCATE), by nie zajmować niepotrzebnie miejsca na dysku.
+            </p>
+          </div>
+
+          <!-- Modal Action Footer -->
+          <div class="modal-form-actions">
+            <button type="button" class="action-btn btn-export" data-close="modalSettings">ANULUJ</button>
+            <button type="submit" class="action-btn btn-speed" style="padding: 0.65rem 1.4rem;">
+              💾 ZAPISZ USTAWIENIA I KRYTERIA SLA
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================================================================
+       MODAL 6: PIGUŁKA WIEDZY, HOW-TO & INSTRUKCJA REKLAMACJI ISP
+       =================================================================== -->
+  <div class="modal-overlay hidden" id="modalKnowledge">
+    <div class="modal-window modal-wide knowledge-modal">
+      <div class="modal-head">
+        <div class="modal-title-box">
+          <span class="modal-icon">📘</span>
+          <div>
+            <h3>PIGUŁKA WIEDZY // KOMPENDIUM DIAGNOSTYKI SIECI & REKLAMACJA ISP</h3>
+            <span class="modal-sub">Jak czytać telemetrię NetProbe, gdzie szukać źródła problemu i jak dochodzić praw u operatora</span>
+          </div>
+        </div>
+        <button class="modal-close-btn" data-close="modalKnowledge">✕</button>
+      </div>
+      <div class="modal-body knowledge-body">
+        <div class="knowledge-grid">
+          <!-- Karta 1 -->
+          <article class="kb-card">
+            <div class="kb-card-header">
+              <span class="kb-icon">📊</span>
+              <h4>1. PARAMETRY SIECIOWE – NORMY I ZNACZENIE</h4>
+            </div>
+            <div class="kb-card-content">
+              <p><strong>Ping (RTT):</strong> Czas podróży pakietu do celu i z powrotem. Norma: Światłowód (FTTH) 1–15 ms, kablówka (HFC) 10–25 ms, LTE/5G 25–60 ms. Skoki powyżej 60–80 ms powodują zauważalny lag w grach i opóźnienia w rozmowach.</p>
+              <p><strong>Jitter (Wahania opóźnienia):</strong> Różnica czasu pomiędzy kolejnymi pakietami. Powinien wynosić poniżej 2–3 ms. Wysoki jitter (&gt; 15 ms) powoduje zacinanie głosu („robogłos”) na Teams/Discord mimo pozornie niskiego średniego pingu.</p>
+              <p><strong>Utrata pakietów (Packet Loss):</strong> Procent pakietów, które przepadły bezpowrotnie. Już 1–2% powoduje zrywanie VPN i buforowanie wideo. <strong>100%</strong> oznacza całkowity brak odpowiedzi (Time Out) od badanej bramy/serwera.</p>
+              <p><strong>Download Mbps vs MB/s:</strong> $1\text{ bajt} = 8\text{ bitów}$. Łącze <strong>600 Mbps</strong> to maksymalnie <strong>~70.5 MB/s</strong> realnego transferu plików (po uwzględnieniu narzutu TCP/IP).</p>
+            </div>
+          </article>
+
+          <!-- Karta 2 -->
+          <article class="kb-card">
+            <div class="kb-card-header">
+              <span class="kb-icon">🔍</span>
+              <h4>2. DIAGNOSTYKA TRASY MTR – KTO ODPOWIADA ZA AWARIĘ?</h4>
+            </div>
+            <div class="kb-card-content">
+              <p>Traceroute MTR bada trasę pakietu przeskok po przeskoku (hop-by-hop). Pozwala bezbłędnie ustalić, w którym miejscu sieci występuje awaria:</p>
+              <ul class="kb-list">
+                <li><strong>Hop #1 (zwykle 192.168.x.x):</strong> Twój router domowy. Jeśli tu jest strata lub wysoki ping (&gt; 3–5 ms) – problem leży w Twoim mieszkaniu (słabe Wi-Fi, uszkodzony kabel LAN lub przeciążony router domowy).</li>
+                <li><strong>Hopy #2 – #4:</strong> Węzły dostępowe i brama Twojego dostawcy ISP. Jeśli router domowy ma 0% strat i 1 ms, a na hopie #2/#3 pojawia się strata pakietów lub skok pingu – <strong>wina leży w 100% po stronie operatora</strong> (np. przeciążony węzeł OLT, uszkodzony port światłowodowy).</li>
+                <li><strong>Dalsze hopy (Węzły globalne / Serwery docelowe):</strong> Wymiana międzyoperatorska (np. Telia, T-Mobile, Cloudflare). Jeśli problem jest tylko na ostatnim przeskoku – usługa dostawcy działa poprawnie, a problem leży po stronie właściciela danego serwera.</li>
+              </ul>
+            </div>
+          </article>
+
+          <!-- Karta 3 -->
+          <article class="kb-card">
+            <div class="kb-card-header">
+              <span class="kb-icon">⚖️</span>
+              <h4>3. AWARIE TRWAŁE VS CHWILOWE & REKLAMACJA (UKE)</h4>
+            </div>
+            <div class="kb-card-content">
+              <p>Dostawcy internetu często odrzucają reklamacje, twierdząc że „modem zgłasza się w systemie”. NetProbe gromadzi niezależny materiał dowodowy:</p>
+              <ul class="kb-list">
+                <li><strong>Zdarzenia chwilowe (&lt; 1 min):</strong> Pojedyncze gubienie pakietów lub mikro-szpilki pingu. Zwykle nie stanowią podstawy prawnej do bonifikaty.</li>
+                <li><strong>Awarie trwałe (&gt; 1 min) i spadek SLA (&lt; 70%):</strong> Każde takie zdarzenie jest logowane w rejestrze z dokładną datą i czasem trwania (od–do) oraz dowodem, że router domowy odpowiadał, a łącze operatora nie przekazywało ruchu.</li>
+                <li><strong>Jak złożyć reklamację:</strong> Kliknij przycisk <code>CSV ▾</code> u góry, pobierz log zdarzeń i załącz go do zgłoszenia powołując się na Prawo Telekomunikacyjne i wytyczne UKE. Twarde logi uniemożliwiają zbycie klienta szablonową formułką.</li>
+              </ul>
+            </div>
+          </article>
+
+          <!-- Karta 4 -->
+          <article class="kb-card">
+            <div class="kb-card-header">
+              <span class="kb-icon">🌙</span>
+              <h4>4. DLACZEGO WARTO PRÓBKOWAĆ GĘŚCIEJ W NOCY?</h4>
+            </div>
+            <div class="kb-card-content">
+              <p>W ciągu dnia i wieczorem ruch generowany przez użytkowników (streaming 4K, pobieranie aktualizacji, gry) może czasowo wysycać bufor łącza (tzw. <em>bufferbloat</em>).</p>
+              <p><strong>W godzinach nocnych (np. 23:00 – 07:00):</strong></p>
+              <ul class="kb-list">
+                <li>Sieć domowa jest całkowicie bezczynna – wyniki pomiarów odzwierciedlają w 100% czystą jakość infrastruktury samego operatora.</li>
+                <li>Zagęszczenie próbkowania do <strong>1 minuty</strong> pozwala precyzyjnie zarejestrować nocne restarty sesji, prace serwisowe bez zapowiedzi oraz degradację routingu.</li>
+                <li>Log z nocy to bezsporny dowód w kontakcie z pomocą techniczną dostawcy.</li>
+              </ul>
+            </div>
+          </article>
+
+          <!-- Karta 5 -->
+          <article class="kb-card">
+            <div class="kb-card-header">
+              <span class="kb-icon">🚀</span>
+              <h4>5. BUFFERBLOAT & JAKOŚĆ MOS (VOIP / GAMING)</h4>
+            </div>
+            <div class="kb-card-content">
+              <p><strong>Czym jest Bufferbloat?</strong> To niekontrolowany wzrost opóźnień (lag spike), gdy ktokolwiek w domu pobiera plik, ogląda Netflix 4K lub wysyła wideo. Zwykły router kolejkuje pakiety w buforze zamiast zarządzać ruchem, powodując skok pingu z np. 15 ms do 200 ms.</p>
+              <p><strong>Klasyfikacja ocen Bufferbloat:</strong></p>
+              <ul class="kb-list">
+                <li><strong>A+ / A (Wzrost &lt; 15 ms):</strong> Perfekcja. Gra sieciowa działa bez żadnych przycięć nawet przy pobieraniu w tle z pełną prędkością.</li>
+                <li><strong>B / C (Wzrost 15–60 ms):</strong> Odczuwalny lag, mikro-zacięcia w grach FPS i spadek płynności wideo.</li>
+                <li><strong>D / F (Wzrost &gt; 60 ms):</strong> Krytyczny lag (tzw. "rubberbanding"), zrywanie Discord/Teams. Rozwiązanie: włączenie algorytmu <strong>SQM (CAKE/FQ-CoDel)</strong> w routerze.</li>
+              </ul>
+              <p><strong>Wskaźnik MOS (ITU-T G.107):</strong> Skala 1.0 – 4.5 oceniająca jakość głosu VoIP i responsywność rozgrywek online. Wynik <strong>powyżej 4.3</strong> oznacza idealne parametry studyjne.</p>
+            </div>
+          </article>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================================================================
+       MODAL 7: BUFFERBLOAT (OPÓŹNIENIE POD OBCIĄŻENIEM)
+       =================================================================== -->
+  <div class="modal-overlay hidden" id="modalBufferbloat">
+    <div class="modal-window modal-wide">
+      <div class="modal-head">
+        <div class="modal-title-box">
+          <span class="modal-icon">🚀</span>
+          <div>
+            <h3>BADANIE OPÓŹNIENIA POD OBCIĄŻENIEM // BUFFERBLOAT</h3>
+            <span class="modal-sub">Weryfikacja skoków pingu podczas maksymalnego wysycenia łącza (Download/Upload) wg standardu Waveform</span>
+          </div>
+        </div>
+        <button class="modal-close-btn" data-close="modalBufferbloat">✕</button>
+      </div>
+      <div class="modal-body">
+        <!-- Bufferbloat Scoreboard -->
+        <div class="bufferbloat-hero">
+          <div class="hero-medal-box">
+            <span class="medal-label">OCENA ŁĄCZA</span>
+            <div class="grade-medal" id="bbModalGradeMedal">--</div>
+            <span class="grade-verdict" id="bbModalVerdict">Oczekiwanie na test...</span>
+          </div>
+          <div class="hero-stats-grid">
+            <div class="hero-stat-card">
+              <span class="stat-card-title">1. BEZ OBCIĄŻENIA (IDLE)</span>
+              <div class="stat-card-val mono" id="bbModalIdleRtt">-- ms</div>
+              <span class="stat-card-sub">Bazowe opóźnienie łącza</span>
+            </div>
+            <div class="hero-stat-card">
+              <span class="stat-card-title">2. POBIERANIE (DOWNLOAD)</span>
+              <div class="stat-card-val mono highlight-cyan" id="bbModalDownloadRtt">-- ms</div>
+              <span class="stat-card-delta mono" id="bbModalDownloadDelta">+-- ms</span>
+              <span class="stat-card-sub" id="bbModalDownloadSpeed">Przepustowość: -- Mbps</span>
+            </div>
+            <div class="hero-stat-card">
+              <span class="stat-card-title">3. WYSYŁANIE (UPLOAD)</span>
+              <div class="stat-card-val mono highlight-purple" id="bbModalUploadRtt">-- ms</div>
+              <span class="stat-card-delta mono" id="bbModalUploadDelta">+-- ms</span>
+              <span class="stat-card-sub" id="bbModalUploadSpeed">Przepustowość: -- Mbps</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Recommendation Banner -->
+        <div class="bb-recommendation-box" id="bbModalRecommendationBox">
+          <div class="bb-rec-icon">💡</div>
+          <div class="bb-rec-text">
+            <strong id="bbModalRecTitle">Rekomendacja optymalizacyjna:</strong>
+            <p id="bbModalRecDesc">Uruchom test Bufferbloat, aby sprawdzić czy router domowy wymaga włączenia inteligentnego kolejkowania SQM (CAKE).</p>
+          </div>
+          <button id="bbModalRunBtn" class="action-btn btn-bufferbloat" style="align-self: center; padding: 0.6rem 1.2rem;">
+            ▶ URUCHOM TEST BUFFERBLOAT
+          </button>
+        </div>
+
+        <!-- Bufferbloat History Table -->
+        <div class="ops-panel" style="margin-top: 1.25rem;">
+          <div class="panel-head">
+            <div class="panel-title-group">
+              <span class="panel-icon">📋</span>
+              <h4>HISTORIA POMIARÓW BUFFERBLOAT</h4>
+            </div>
+          </div>
+          <div class="table-container" style="max-height: 250px;">
+            <table class="ops-table">
+              <thead>
+                <tr>
+                  <th>DATA I GODZINA</th>
+                  <th>GRADE</th>
+                  <th>IDLE RTT</th>
+                  <th>DOWNLOAD RTT / DELTA</th>
+                  <th>UPLOAD RTT / DELTA</th>
+                  <th>TRANSFER</th>
+                </tr>
+              </thead>
+              <tbody id="bbHistoryTableBody">
+                <tr><td colspan="6" class="text-center text-muted">Brak zapisanych testów Bufferbloat</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================================================================
+       MODAL 8: PORÓWNYWARKA RESOLVERÓW DNS (BENCHMARK)
+       =================================================================== -->
+  <div class="modal-overlay hidden" id="modalDNS">
+    <div class="modal-window modal-wide">
+      <div class="modal-head">
+        <div class="modal-title-box">
+          <span class="modal-icon">⚡</span>
+          <div>
+            <h3>PORÓWNYWARKA RESOLVERÓW DNS // BENCHMARK LATENCJI</h3>
+            <span class="modal-sub">Porównanie rzeczywistego czasu translacji nazw domenowych: DNS Twojego operatora ISP vs serwery publiczne</span>
+          </div>
+        </div>
+        <button class="modal-close-btn" data-close="modalDNS">✕</button>
+      </div>
+      <div class="modal-body">
+        <!-- DNS Recommendation Header Card -->
+        <div class="dns-best-card" id="dnsBestCard">
+          <div class="dns-best-badge">⚡ NAJSZYBSZY RESOLVER</div>
+          <div class="dns-best-title" id="dnsBestTitle">Analiza resolverów DNS...</div>
+          <p class="dns-best-desc" id="dnsBestDesc">
+            NetProbe nieustannie w tle odpytuje zestaw resolverów tymi samymi zapytaniami domenowymi, mierząc realny czas odpowiedzi w milisekundach.
+          </p>
+        </div>
+
+        <!-- DNS Resolver Comparison Grid -->
+        <div class="dns-grid" id="dnsResolversGrid">
+          <div class="dns-card">
+            <div class="dns-card-head">
+              <span class="dns-name">Ładowanie resolverów...</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Practical DNS Advice -->
+        <div class="kb-card" style="margin-top: 1.25rem;">
+          <div class="kb-card-header">
+            <span class="kb-icon">💡</span>
+            <h4>JAK ZMIENIĆ RESOLVER DNS I CO TO DAJE?</h4>
+          </div>
+          <div class="kb-card-content">
+            <p>
+              DNS (Domain Name System) to „książka telefoniczna” internetu – zamienia nazwy domen (np. google.com) na numery IP. 
+              Domyślny DNS Twojego operatora ISP często bywa powolny (odpowiada w 30–50 ms) lub stosuje cenzurę/przekierowania.
+            </p>
+            <p>
+              <strong>Korzyści ze zmiany DNS na najszybszy (np. Cloudflare 1.1.1.1 lub Quad9 9.9.9.9):</strong>
+            </p>
+            <ul class="kb-list">
+              <li><strong>Natychmiastowe otwieranie stron:</strong> Każde kliknięcie w link reaguje o kilkadziesiąt milisekund szybciej.</li>
+              <li><strong>Ochrona przed złośliwym oprogramowaniem:</strong> Quad9 (9.9.9.9) automatycznie blokuje serwery phishingu i malware.</li>
+              <li><strong>Prywatność:</strong> Dostawca ISP nie rejestruje bezpośrednio każdej odwiedzanej przez Ciebie domeny.</li>
+              <li><strong>Gdzie zmienić:</strong> Wpisz adres IP wybranego resolvera w ustawieniach WAN/DHCP swojego routera domowego – wówczas skorzystają z niego automatycznie wszystkie telefony, konsole i laptopy w domu.</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================================================================
+       MODAL 9: REJESTR ZDARZEŃ I AWARII (EVENTS LEDGER)
+       =================================================================== -->
+  <div class="modal-overlay hidden" id="modalEvents">
+    <div class="modal-window modal-ultra-wide">
+      <div class="modal-head">
+        <div class="modal-title-box">
+          <span class="modal-icon">🚨</span>
+          <div>
+            <h3>REJESTR ZDARZEŃ I AWARII // DZIENNIK DIAGNOSTYCZNY</h3>
+            <span class="modal-sub">Pełna historia incydentów z automatyczną klasyfikacją: awarie trwałe (&gt;1 min), chwilowe dropy, degradacje SLA</span>
+          </div>
+        </div>
+        <div style="display:flex; align-items:center; gap:0.75rem;">
+          <button id="exportEventsBtn" class="action-btn btn-export" style="font-size:0.72rem; padding:0.3rem 0.8rem;" title="Eksportuj zdarzenia do CSV">CSV ▾</button>
+          <button class="modal-close-btn" data-close="modalEvents">✕</button>
+        </div>
+      </div>
+      <div class="modal-body">
+
+        <!-- Stats Summary Bar -->
+        <div class="events-stat-bar" id="eventsStatBar">
+          <div class="evt-stat-box">
+            <span class="evt-stat-num" id="evtTotalCount">0</span>
+            <span class="evt-stat-label">WSZYSTKICH</span>
+          </div>
+          <div class="evt-stat-box evt-persistent">
+            <span class="evt-stat-num" id="evtPersistentCount">0</span>
+            <span class="evt-stat-label">🔴 TRWAŁE (&gt;1 min)</span>
+          </div>
+          <div class="evt-stat-box evt-transient">
+            <span class="evt-stat-num" id="evtTransientCount">0</span>
+            <span class="evt-stat-label">⚡ CHWILOWE (&lt;1 min)</span>
+          </div>
+          <div class="evt-stat-box evt-sla">
+            <span class="evt-stat-num" id="evtSlaCount">0</span>
+            <span class="evt-stat-label">📉 SLA / PRĘDKOŚĆ</span>
+          </div>
+          <div class="evt-stat-box" style="margin-left:auto;">
+            <span class="evt-stat-num mono" id="evtTotalDowntime" style="font-size:1rem;">0s</span>
+            <span class="evt-stat-label">ŁĄCZNY CZAS AWARII</span>
+          </div>
+        </div>
+
+        <!-- Filter Tabs Row -->
+        <div class="events-filter-bar">
+          <div class="inc-tabs-bar" style="margin:0;">
+            <button type="button" class="inc-tab-btn active" data-class="all" id="evtFilterAll">Wszystkie</button>
+            <button type="button" class="inc-tab-btn tab-persistent" data-class="persistent" id="evtFilterPersistent" title="Awarie trwające ponad 1 min — to te liczymy w reklamacji u operatora">🔴 Trwałe (&gt;1 min)</button>
+            <button type="button" class="inc-tab-btn tab-transient" data-class="transient" id="evtFilterTransient">⚡ Chwilowe (&lt;1 min)</button>
+          </div>
+          <div class="evt-search-wrap">
+            <span class="mono" style="font-size:0.72rem; color:#64748b;">SZUKAJ:</span>
+            <input type="text" id="evtSearchInput" class="ops-input mono evt-search-input" placeholder="typ, opis, źródło...">
+          </div>
+        </div>
+
+        <!-- Events Table -->
+        <div class="events-table-container">
+          <table class="events-table">
+            <thead>
+              <tr>
+                <th style="width:130px; min-width:130px; white-space:nowrap;">DATA / CZAS</th>
+                <th style="width:165px; min-width:165px; white-space:nowrap;">TYP ZDARZENIA</th>
+                <th style="width:130px; min-width:130px; white-space:nowrap;">KLASA</th>
+                <th style="width:115px; min-width:115px; white-space:nowrap;">CZAS TRWANIA</th>
+                <th style="width:165px; min-width:165px; white-space:nowrap;">ŹRÓDŁO AWARII</th>
+                <th style="min-width:240px;">OPIS DIAGNOSTYCZNY</th>
+                <th style="width:95px; min-width:95px; text-align:center; white-space:nowrap;">STATUS</th>
+              </tr>
+            </thead>
+            <tbody id="eventsTableBody">
+              <tr><td colspan="7" class="text-center text-muted" style="padding:2rem;">Ładowanie zdarzeń...</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <!-- Legend Row -->
+        <div class="events-legend">
+          <span class="evt-legend-item"><span class="evt-legend-dot" style="background:#ef4444;"></span>Trwała awaria — podstawa do reklamacji u operatora (Prawo Telekomunikacyjne art. 104)</span>
+          <span class="evt-legend-item"><span class="evt-legend-dot" style="background:#f59e0b;"></span>Chwilowy drop — przejściowe wahania, nie kwalifikują się do bonifikaty</span>
+          <span class="evt-legend-item"><span class="evt-legend-dot" style="background:#3b82f6;"></span>Degradacja SLA — zmierzona prędkość poniżej progu z umowy</span>
+        </div>
+
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================================================================
+       MODAL 10: PEŁNY AUDYT ZBIORCZY // PROCES POMIAROWY (BLOKUJĄCY OVERLAY)
+       =================================================================== -->
+  <div class="modal-overlay hidden modal-blocking" id="modalAuditProgress">
+    <div class="modal-window modal-audit-box">
+      <div class="modal-head modal-head-audit">
+        <div class="modal-title-box">
+          <span class="modal-icon pulse-glow">📑</span>
+          <div>
+            <h3>CYKL PEŁNEGO AUDYTU ŁĄCZA // DIAGNOSTYKA WIELOPRÓBKOWA (3x KAŻDY ETAP)</h3>
+            <span class="modal-sub">Wykonywanie certyfikowanego zestawu testów diagnostycznych (3 niezależne serie na każdy etap dla maksymalnej wiarygodności)... Interfejs zablokowany do zakończenia pomiarów.</span>
+          </div>
+        </div>
+        <button class="modal-close-btn hidden" id="auditModalCloseBtn" data-close="modalAuditProgress">✕</button>
+      </div>
+      <div class="modal-body" style="padding: 1.5rem;">
+        
+        <!-- Animated Progress Stage Tracker -->
+        <div class="audit-progress-wrapper">
+          <div class="audit-progress-info">
+            <span class="audit-step-label" id="auditStepLabel">Krok 1 z 5: Pomiary opóźnień i jitteru (Seria 1/3)</span>
+            <span class="audit-percent-badge mono" id="auditPercentBadge">0%</span>
+          </div>
+          <div class="audit-progress-track">
+            <div class="audit-progress-fill" id="auditProgressFill" style="width: 0%;"></div>
+          </div>
+          <div class="audit-status-msg mono" id="auditStatusMsg">
+            <span class="audit-spinner"></span> Inicjalizacja środowiska pomiarowego...
+          </div>
+        </div>
+
+        <!-- 5-Stage Checklist -->
+        <div class="audit-stages-list">
+          <div class="audit-stage-item" id="stageItem1">
+            <span class="stage-num">1</span>
+            <div class="stage-info">
+              <span class="stage-name">Badanie opóźnień, Jitteru i strat pakietów (3 serie)</span>
+              <span class="stage-detail">3 serie próbkowania ICMP do Routera, Węzła ISP i DNS (Kalkulacja ITU-T G.107 MOS)</span>
+            </div>
+            <span class="stage-badge" id="stageBadge1">OCZEKUJE</span>
+          </div>
+          <div class="audit-stage-item" id="stageItem2">
+            <span class="stage-num">2</span>
+            <div class="stage-info">
+              <span class="stage-name">Benchmark serwerów DNS (3 serie na resolver)</span>
+              <span class="stage-detail">Porównanie czasów odpowiedzi ISP vs Cloudflare, Google, Quad9, OpenDNS, AdGuard</span>
+            </div>
+            <span class="stage-badge" id="stageBadge2">OCZEKUJE</span>
+          </div>
+          <div class="audit-stage-item" id="stageItem3">
+            <span class="stage-num">3</span>
+            <div class="stage-info">
+              <span class="stage-name">Pomiar przepustowości Speedtest (3 niezależne próby)</span>
+              <span class="stage-detail">Wielopróbkowa analiza prędkości pobierania i wysyłania oraz weryfikacja SLA umowy</span>
+            </div>
+            <span class="stage-badge" id="stageBadge3">OCZEKUJE</span>
+          </div>
+          <div class="audit-stage-item" id="stageItem4">
+            <span class="stage-num">4</span>
+            <div class="stage-info">
+              <span class="stage-name">Badanie opóźnień pod obciążeniem Bufferbloat (3 cykle)</span>
+              <span class="stage-detail">Ocena buforowania (Grade A+..F), uśredniony wzrost opóźnień Delta pod obciążeniem</span>
+            </div>
+            <span class="stage-badge" id="stageBadge4">OCZEKUJE</span>
+          </div>
+          <div class="audit-stage-item" id="stageItem5">
+            <span class="stage-num">5</span>
+            <div class="stage-info">
+              <span class="stage-name">Diagnostyka tras MTR Hop-by-Hop & Certyfikat PDF (3 serie)</span>
+              <span class="stage-detail">3 serie badania przeskoków z rotacją Tier-1 i generowanie kolorowanego raportu PDF</span>
+            </div>
+            <span class="stage-badge" id="stageBadge5">OCZEKUJE</span>
+          </div>
+        </div>
+
+        <!-- Completion Result Card -->
+        <div class="audit-result-card hidden" id="auditResultCard">
+          <div class="result-head">
+            <span class="result-check">✔</span>
+            <div>
+              <h4 id="auditResultVerdict">AUDYT ZAKOŃCZONY SUKCESEM</h4>
+              <p id="auditResultSummary">Wyniki zostały zarejestrowane w bazie danych. Raport PDF jest gotowy do pobrania.</p>
+            </div>
+          </div>
+          <div class="result-actions">
+            <a id="auditDownloadPdfBtn" href="#" class="action-btn btn-audit-download" target="_blank">
+              📥 POBIERZ RAPORT AUDYTU (PDF)
+            </a>
+            <button class="action-btn btn-audit-dismiss" id="auditDismissBtn">
+              ZAMKNIJ OKNO
+            </button>
+          </div>
+        </div>
+
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================================================================
+       MODAL 11: HISTORIA POMIARÓW I CYKLI AUDYTOWYCH (HUB ZBIORCZY)
+       =================================================================== -->
+  <div class="modal-overlay hidden" id="modalAuditHistory">
+    <div class="modal-window modal-ultra-wide">
+      <div class="modal-head">
+        <div class="modal-title-box">
+          <span class="modal-icon">📊</span>
+          <div>
+            <h3>CENTRUM HISTORII POMIARÓW // CYKLE AUDYTOWE (CO 15 MIN)</h3>
+            <span class="modal-sub">Zestawienie wszystkich cyklicznych oraz ręcznych audytów parametrów łącza z możliwością pobrania raportu PDF dla każdego z nich</span>
+          </div>
+        </div>
+        <div style="display:flex; align-items:center; gap:0.75rem;">
+          <button id="historyDownloadPdfBtn" class="action-btn btn-pdf-export" style="font-size:0.72rem; padding:0.35rem 0.85rem;" title="Pobierz pełen raport reklamacyjny 14 dni w PDF">
+            📄 RAPORT HISTORII 14 DNI (PDF)
+          </button>
+          <button class="modal-close-btn" data-close="modalAuditHistory">✕</button>
+        </div>
+      </div>
+      <div class="modal-body">
+        
+        <!-- Summary KPI Counters -->
+        <div class="events-stat-bar" id="auditStatBar">
+          <div class="evt-stat-box">
+            <span class="evt-stat-num" id="auditTotalRunsCount">0</span>
+            <span class="evt-stat-label">CYKLI POMIAROWYCH</span>
+          </div>
+          <div class="evt-stat-box">
+            <span class="evt-stat-num highlight-cyan mono" id="auditAvgSpeed">-- Mbps</span>
+            <span class="evt-stat-label">ŚR. DOWNLOAD</span>
+          </div>
+          <div class="evt-stat-box">
+            <span class="evt-stat-num highlight-green mono" id="auditAvgSLA">--%</span>
+            <span class="evt-stat-label">ŚR. REALIZACJA SLA</span>
+          </div>
+          <div class="evt-stat-box">
+            <span class="evt-stat-num mono" id="auditAvgPing">-- ms</span>
+            <span class="evt-stat-label">ŚR. PING (RTT)</span>
+          </div>
+          <div class="evt-stat-box">
+            <span class="evt-stat-num highlight-purple mono" id="auditAvgMOS">--</span>
+            <span class="evt-stat-label">ŚR. WSKAŹNIK MOS</span>
+          </div>
+        </div>
+
+        <!-- Filter and Search -->
+        <div class="events-filter-bar">
+          <div class="inc-tabs-bar" style="margin:0;">
+            <button type="button" class="inc-tab-btn active" data-audit-range="24h" id="auditRange24h">Ostatnie 24h</button>
+            <button type="button" class="inc-tab-btn" data-audit-range="7d" id="auditRange7d">7 dni</button>
+            <button type="button" class="inc-tab-btn" data-audit-range="30d" id="auditRange14d">14 dni (Pełna historia)</button>
+          </div>
+          <div style="display:flex; align-items:center; gap:0.5rem; margin-left:auto;">
+            <button id="auditRefreshBtn" class="noc-btn-tiny" title="Odśwież historię">↻ ODŚWIEŻ</button>
+          </div>
+        </div>
+
+        <!-- History Table -->
+        <div class="events-table-container">
+          <table class="events-table">
+            <thead>
+              <tr>
+                <th style="width:130px; min-width:130px; white-space:nowrap;">DATA I CZAS</th>
+                <th style="width:140px; min-width:140px; white-space:nowrap;">TRYB / WYWOŁANIE</th>
+                <th style="width:135px; min-width:135px; white-space:nowrap;">PRZEPUSTOWOŚĆ</th>
+                <th style="width:85px; min-width:85px; white-space:nowrap;">SLA %</th>
+                <th style="width:120px; min-width:120px; white-space:nowrap;">PING / JITTER</th>
+                <th style="width:80px; min-width:80px; white-space:nowrap;">STRATA</th>
+                <th style="width:100px; min-width:100px; white-space:nowrap;">VOIP MOS</th>
+                <th style="width:85px; min-width:85px; white-space:nowrap;">BUFFER</th>
+                <th style="min-width:140px;">NAJSZYBSZY DNS</th>
+                <th style="width:115px; min-width:115px; white-space:nowrap;">STATUS</th>
+                <th style="width:85px; min-width:85px; text-align:center; white-space:nowrap;">DOKUMENT</th>
+              </tr>
+            </thead>
+            <tbody id="auditHistoryTableBody">
+              <tr><td colspan="11" class="text-center text-muted" style="padding:2rem;">Ładowanie historii audytów...</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+      </div>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
