@@ -66,6 +66,9 @@ func (e *Engine) Start() {
 		log.Printf("[ENGINE] Auto-detected local router gateway: %s", e.cfg.RouterIP)
 	}
 
+	// Clean up any stale active incidents from previous runs or crashes
+	_ = e.store.CloseStaleActiveIncidents()
+
 	// Check if there was an active incident from before restart
 	if inc, err := e.store.GetActiveIncident(); err == nil && inc != nil {
 		e.activeIncident = inc
@@ -118,16 +121,18 @@ func (e *Engine) evaluateSpeedSLA(sample *db.SpeedtestSample) {
 			desc := fmt.Sprintf("Przepustowość pobierania drastycznie spadła do %.1f Mbps (zaledwie %.1f%% wartości deklarowanej w umowie: %.0f Mbps). Próg alertu SLA to %.0f%% (%.1f Mbps).",
 				sample.DownloadMbps, achievedPercent, nominalDown, thresholdPercent, minExpected)
 
+			endTime := sample.Timestamp.Add(20 * time.Second)
 			_, _ = e.store.StartIncident(db.Incident{
 				StartTime:       sample.Timestamp,
+				EndTime:         &endTime,
 				IncidentType:    "SPEED_DEGRADATION",
 				IncidentClass:   "PERSISTENT",
 				RootCause:       "ISP_WAN",
 				Description:     desc,
 				IsActive:        false,
-				DurationSeconds: 60,
+				DurationSeconds: 20,
 			})
-			log.Printf("[SLA] >>> WYKRYTO ZANIŻONĄ PRZEPUSTOWOŚĆ: %s", desc)
+			log.Printf("[SLA] >>> WYKRYTO ZANIŻONĄ PRZEPUSTOWOŚĆ (NARUSZENIE SLA): %s", desc)
 		}
 	}
 }

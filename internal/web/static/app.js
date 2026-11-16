@@ -1040,8 +1040,8 @@ async function fetchIncidents() {
     let totalDowntimeSec = 0;
 
     cachedIncidents.forEach(inc => {
-      const isPersistent = inc.incident_class === 'PERSISTENT' || inc.duration_seconds >= threshSec;
       const isSla = inc.incident_type === 'SPEED_DEGRADATION';
+      const isPersistent = !isSla && (inc.incident_class === 'PERSISTENT' || inc.duration_seconds >= threshSec);
       if (isSla) {
         slaCount++;
       } else if (isPersistent) {
@@ -1085,14 +1085,16 @@ async function fetchIncidents() {
 
     const sideRecentBox = document.getElementById('sideRecentIncidentBox');
     if (sideRecentBox) {
-      const activeInc = cachedIncidents.find(i => i.is_active);
+      const activeInc = cachedIncidents.find(i => i.is_active && i.incident_type !== 'SPEED_DEGRADATION');
       if (activeInc) {
         sideRecentBox.innerHTML = `<span style="color:#ef4444; font-weight:700;">🔴 TRWA: ${activeInc.incident_type}</span><div style="font-size:0.68rem; color:#fca5a5; margin-top:2px;">${formatRelativeTime(activeInc.start_time)} (${formatDuration(activeInc.duration_seconds)})</div>`;
       } else if (cachedIncidents.length > 0) {
         const last = cachedIncidents[0];
-        const isPers = last.incident_class === 'PERSISTENT' || last.duration_seconds >= threshSec;
-        const color = isPers ? '#ef4444' : '#f59e0b';
-        sideRecentBox.innerHTML = `<span>Ostatnie: <strong style="color:${color};">${last.incident_type}</strong></span><div style="font-size:0.68rem; color:#94a3b8; margin-top:2px;">${formatRelativeTime(last.start_time)} (${formatDuration(last.duration_seconds)})</div>`;
+        const isSla = last.incident_type === 'SPEED_DEGRADATION';
+        const isPers = !isSla && (last.incident_class === 'PERSISTENT' || last.duration_seconds >= threshSec);
+        const color = isSla ? '#c084fc' : (isPers ? '#ef4444' : '#f59e0b');
+        const durLabel = isSla ? 'Pomiar punktowy' : formatDuration(last.duration_seconds);
+        sideRecentBox.innerHTML = `<span>Ostatnie: <strong style="color:${color};">${last.incident_type}</strong></span><div style="font-size:0.68rem; color:#94a3b8; margin-top:2px;">${formatRelativeTime(last.start_time)} (${durLabel})</div>`;
       } else {
         sideRecentBox.innerHTML = `<span style="color:#10b981;">✓ Brak zarejestrowanych zakłóceń</span>`;
       }
@@ -1161,8 +1163,8 @@ function filterAndRenderEventsTable() {
     const timeStr = dt.toLocaleTimeString('pl-PL', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
     const relTime = formatRelativeTime(inc.start_time);
 
-    const isPersistent = inc.incident_class === 'PERSISTENT' || inc.duration_seconds >= threshSec;
     const isSla = inc.incident_type === 'SPEED_DEGRADATION';
+    const isPersistent = !isSla && (inc.incident_class === 'PERSISTENT' || inc.duration_seconds >= threshSec);
 
     let classBadge = '';
     if (isSla) {
@@ -1179,9 +1181,19 @@ function filterAndRenderEventsTable() {
     else if (inc.incident_type === 'HIGH_LATENCY') typeIcon = '⏳';
     else if (inc.incident_type === 'SPEED_DEGRADATION') typeIcon = '⚡';
 
-    const durationStr = inc.is_active 
-      ? '<strong style="color:#ef4444; animation:pulse-alert 1.5s infinite; white-space:nowrap; display:inline-block;">TRWA TERAZ</strong>' 
-      : `<span style="white-space:nowrap;">${formatDuration(inc.duration_seconds)}</span>`;
+    let durationStr = '';
+    let statusBadge = '';
+
+    if (isSla) {
+      durationStr = '<span class="mono" style="color:#c084fc; font-weight:600; white-space:nowrap;">Pomiar punktowy</span>';
+      statusBadge = '<span class="badge-sla-evt">ODNOTOWANO</span>';
+    } else if (inc.is_active) {
+      durationStr = '<strong style="color:#ef4444; animation:pulse-alert 1.5s infinite; white-space:nowrap; display:inline-block;">TRWA TERAZ</strong>';
+      statusBadge = '<span class="badge-active-evt">TRWA TERAZ</span>';
+    } else {
+      durationStr = `<span style="white-space:nowrap;">${formatDuration(inc.duration_seconds)}</span>`;
+      statusBadge = '<span class="badge-resolved-evt">ROZWIĄZANA</span>';
+    }
 
     let causeLabel = 'AWARIA ISP (WAN)';
     let causeStyle = 'background:rgba(239,68,68,0.12); color:#fca5a5; border:1px solid rgba(239,68,68,0.3);';
@@ -1193,11 +1205,7 @@ function filterAndRenderEventsTable() {
       causeStyle = 'background:rgba(168,85,247,0.12); color:#c084fc; border:1px solid rgba(168,85,247,0.3);';
     }
 
-    const statusBadge = inc.is_active
-      ? '<span class="badge-active-evt">AKTYWNA</span>'
-      : '<span class="badge-resolved-evt">ROZWIĄZANA</span>';
-
-    const rowClass = inc.is_active ? 'active-incident-row' : '';
+    const rowClass = (!isSla && inc.is_active) ? 'active-incident-row' : '';
 
     return `
       <tr class="${rowClass}">

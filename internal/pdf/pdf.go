@@ -1059,12 +1059,19 @@ func GenerateHistoryReportPDF(
 
 			timeStr := inc.StartTime.Format("02.01 15:04")
 			durStr := fmt.Sprintf("%d sek", inc.DurationSeconds)
-			if inc.DurationSeconds >= 60 {
+			if inc.IncidentType == "SPEED_DEGRADATION" {
+				durStr = "Pomiar"
+			} else if inc.IsActive {
+				durStr = "TRWA NADAL"
+			} else if inc.DurationSeconds >= 60 {
 				durStr = fmt.Sprintf("%dm %ds", inc.DurationSeconds/60, inc.DurationSeconds%60)
 			}
 			classStr := fmt.Sprintf("CHWILOWA (<%dm)", threshMin)
 			classColor := colAmberText
-			if inc.IncidentClass == "PERSISTENT" || inc.DurationSeconds >= threshSec {
+			if inc.IncidentType == "SPEED_DEGRADATION" {
+				classStr = "SLA SPADEK"
+				classColor = []int{126, 34, 206}
+			} else if inc.IncidentClass == "PERSISTENT" || inc.DurationSeconds >= threshSec {
 				classStr = fmt.Sprintf("TRWALA (>%dm)", threshMin)
 				classColor = colRedText
 			}
@@ -1400,14 +1407,14 @@ func GenerateEventsReportPDF(
 			klasaText := fmt.Sprintf("CHWILOWA (<%dM)", threshMin)
 			klasaTextCol := colAmberText
 			klasaBgCol := colAmberBg
-			if isPersistent {
-				klasaText = fmt.Sprintf("TRWALA (>%dM)", threshMin)
-				klasaTextCol = colRedText
-				klasaBgCol = colRedBg
-			} else if inc.IncidentType == "SPEED_DEGRADATION" {
+			if inc.IncidentType == "SPEED_DEGRADATION" {
 				klasaText = "SLA SPADEK"
 				klasaTextCol = []int{126, 34, 206} // Purple
 				klasaBgCol = []int{243, 232, 255}
+			} else if isPersistent {
+				klasaText = fmt.Sprintf("TRWALA (>%dM)", threshMin)
+				klasaTextCol = colRedText
+				klasaBgCol = colRedBg
 			}
 			pdf.SetFont("Arial", "B", 5.8)
 			pdf.SetTextColor(klasaTextCol[0], klasaTextCol[1], klasaTextCol[2])
@@ -1416,13 +1423,18 @@ func GenerateEventsReportPDF(
 
 			// 4. Czas trwania
 			durStr := fmt.Sprintf("%ds", inc.DurationSeconds)
-			if inc.IsActive {
+			if inc.IncidentType == "SPEED_DEGRADATION" {
+				durStr = "POMIAR"
+			} else if inc.IsActive {
 				durStr = "TRWA NADAL"
 			} else if inc.DurationSeconds >= 60 {
 				durStr = fmt.Sprintf("%dm %ds", inc.DurationSeconds/60, inc.DurationSeconds%60)
 			}
 			pdf.SetFont("Arial", "", 6.2)
-			if inc.IsActive {
+			if inc.IncidentType == "SPEED_DEGRADATION" {
+				pdf.SetFont("Arial", "I", 6.0)
+				pdf.SetTextColor(126, 34, 206)
+			} else if inc.IsActive {
 				pdf.SetFont("Arial", "B", 6.0)
 				pdf.SetTextColor(colRedText[0], colRedText[1], colRedText[2])
 			} else {
@@ -1454,8 +1466,12 @@ func GenerateEventsReportPDF(
 			statusText := "ROZWIAZANA"
 			statTextCol := colGreenText
 			statBgCol := colGreenBg
-			if inc.IsActive {
-				statusText = "AKTYWNA"
+			if inc.IncidentType == "SPEED_DEGRADATION" {
+				statusText = "ODNOTOWANO"
+				statTextCol = []int{126, 34, 206} // Purple
+				statBgCol = []int{243, 232, 255}
+			} else if inc.IsActive {
+				statusText = "TRWA TERAZ"
 				statTextCol = colRedText
 				statBgCol = colRedBg
 			}

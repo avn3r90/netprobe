@@ -177,9 +177,9 @@ func TestGenerateEventsReportPDF(t *testing.T) {
 		{
 			ID:              1,
 			StartTime:       now.Add(-2 * time.Hour),
-			DurationSeconds: 195,
+			DurationSeconds: 20,
 			IncidentType:    "SPEED_DEGRADATION",
-			IncidentClass:   "TRANSIENT",
+			IncidentClass:   "PERSISTENT",
 			RootCause:       "ISP_WAN",
 			Description:     "Przepustowość pobierania drastycznie spadła do 18.9 Mbps (6.3% SLA).",
 			IsActive:        false,
@@ -193,6 +193,26 @@ func TestGenerateEventsReportPDF(t *testing.T) {
 			RootCause:       "ISP_WAN",
 			Description:     "Wykryto stratę pakietów 50.0% na węzłach zewnętrznych 8.8.8.8, 9.9.9.9.",
 			IsActive:        false,
+		},
+		{
+			ID:              3,
+			StartTime:       now.Add(-30 * time.Minute),
+			DurationSeconds: 25,
+			IncidentType:    "HIGH_LATENCY",
+			IncidentClass:   "TRANSIENT",
+			RootCause:       "ISP_WAN",
+			Description:     "Drastyczny skok opóźnień: 8.8.8.8 (120ms).",
+			IsActive:        false,
+		},
+		{
+			ID:              4,
+			StartTime:       now.Add(-5 * time.Minute),
+			DurationSeconds: 0,
+			IncidentType:    "OUTAGE",
+			IncidentClass:   "PERSISTENT",
+			RootCause:       "ISP_WAN",
+			Description:     "Całkowity brak wyjścia na świat.",
+			IsActive:        true,
 		},
 	}
 

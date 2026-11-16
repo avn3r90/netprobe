@@ -449,6 +449,8 @@ func (s *Store) initSchema() error {
 	_, _ = s.db.Exec(`ALTER TABLE audit_runs ADD COLUMN details_json TEXT DEFAULT ''`)
 	// Migration: ensure is_configured setting exists
 	_, _ = s.db.Exec(`INSERT OR IGNORE INTO settings (key, value) VALUES ('is_configured', '0')`)
+	// Migration: auto-close any erroneous SPEED_DEGRADATION or stale orphaned incidents
+	_ = s.CloseStaleActiveIncidents()
 	return nil
 }
 
@@ -563,9 +565,34 @@ func (s *Store) SaveMTRRun(run MTRRun) (int64, error) {
 	return runID, tx.Commit()
 }
 
+func (s *Store) CloseStaleActiveIncidents() error {
+	// 1. Any SPEED_DEGRADATION is a point-in-time sample and must never remain active
+	_, err1 := s.db.Exec(`UPDATE incidents 
+		SET is_active = 0, 
+		    duration_seconds = CASE WHEN duration_seconds > 0 THEN duration_seconds ELSE 20 END, 
+		    end_time = COALESCE(end_time, datetime(start_time, '+20 seconds')) 
+		WHERE incident_type = 'SPEED_DEGRADATION' AND is_active = 1`)
+
+	// 2. Any active continuous incident older than 2 hours is stale (daemon crash/host reboot)
+	_, err2 := s.db.Exec(`UPDATE incidents 
+		SET is_active = 0, 
+		    duration_seconds = CASE WHEN duration_seconds > 0 THEN duration_seconds ELSE 120 END, 
+		    end_time = COALESCE(end_time, datetime(start_time, '+120 seconds')) 
+		WHERE is_active = 1 AND datetime(start_time) < datetime('now', '-2 hours')`)
+
+	if err1 != nil {
+		return err1
+	}
+	return err2
+}
+
 func (s *Store) GetActiveIncident() (*Incident, error) {
 	query := `SELECT id, start_time, end_time, duration_seconds, incident_type, COALESCE(incident_class, 'TRANSIENT'), root_cause, description, is_active
-		FROM incidents WHERE is_active = 1 ORDER BY id DESC LIMIT 1`
+		FROM incidents 
+		WHERE is_active = 1 
+		  AND incident_type != 'SPEED_DEGRADATION' 
+		  AND datetime(start_time) >= datetime('now', '-2 hours') 
+		ORDER BY id DESC LIMIT 1`
 	row := s.db.QueryRow(query)
 
 	var inc Incident
@@ -594,9 +621,18 @@ func (s *Store) StartIncident(inc Incident) (int64, error) {
 	if inc.IncidentClass == "" {
 		inc.IncidentClass = "TRANSIENT"
 	}
-	query := `INSERT INTO incidents (start_time, incident_type, incident_class, root_cause, description, is_active)
-		VALUES (?, ?, ?, ?, ?, 1)`
-	res, err := s.db.Exec(query, inc.StartTime.Format(time.RFC3339), inc.IncidentType, inc.IncidentClass, inc.RootCause, inc.Description)
+	isActiveInt := 1
+	if !inc.IsActive {
+		isActiveInt = 0
+	}
+	var endStr *string
+	if inc.EndTime != nil {
+		formatted := inc.EndTime.Format(time.RFC3339)
+		endStr = &formatted
+	}
+	query := `INSERT INTO incidents (start_time, end_time, duration_seconds, incident_type, incident_class, root_cause, description, is_active)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+	res, err := s.db.Exec(query, inc.StartTime.Format(time.RFC3339), endStr, inc.DurationSeconds, inc.IncidentType, inc.IncidentClass, inc.RootCause, inc.Description, isActiveInt)
 	if err != nil {
 		return 0, err
 	}
