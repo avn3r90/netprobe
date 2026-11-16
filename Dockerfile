@@ -1,11 +1,11 @@
 # -------------------------------------------------------------------
-# Stage 1: Build static Go binary from source
+# Stage 1: Build static Go binary from source (Latest Go on Alpine)
 # -------------------------------------------------------------------
 FROM golang:alpine AS builder
 
 WORKDIR /src
 
-RUN apk add --no-cache git ca-certificates
+RUN apk update && apk upgrade --no-cache && apk add --no-cache git ca-certificates
 
 # Cache dependencies
 COPY go.mod go.sum ./
@@ -16,16 +16,17 @@ COPY . .
 RUN CGO_ENABLED=0 go build -ldflags="-s -w" -o /bin/netprobe ./cmd/netprobe
 
 # -------------------------------------------------------------------
-# Stage 2: Minimal Alpine Linux runtime
+# Stage 2: Minimal Alpine Linux runtime (Latest Alpine release)
 # -------------------------------------------------------------------
 FROM alpine:latest
 
-# Install networking diagnostic tools:
+# Install latest security patches and networking diagnostic tools:
 # - mtr & traceroute for hop-by-hop latency and packet loss diagnosis
 # - iputils for ICMP ping
 # - ca-certificates for secure HTTPS/TLS checks
 # - tzdata for proper timezone support
-RUN apk add --no-cache ca-certificates tzdata mtr iputils traceroute curl
+RUN apk update && apk upgrade --no-cache && \
+    apk add --no-cache ca-certificates tzdata mtr iputils traceroute curl
 
 WORKDIR /app
 
