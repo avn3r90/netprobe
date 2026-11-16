@@ -574,12 +574,19 @@ func (e *Engine) evaluateIncident(results []PingResult, router *PingResult, wan 
 				}
 			}
 		} else {
-			// Elevate active incident to PERSISTENT if it exceeds 60 seconds
+			// Elevate active incident to PERSISTENT if it exceeds user configured threshold
+			threshMin := 1
+			if val := e.store.GetSetting("outage_threshold_min", "1"); val != "" {
+				if m, err := strconv.Atoi(val); err == nil && m > 0 {
+					threshMin = m
+				}
+			}
+			threshSec := int64(threshMin * 60)
 			activeSec := int64(time.Since(e.activeIncident.StartTime).Seconds())
-			if activeSec >= 60 && e.activeIncident.IncidentClass != "PERSISTENT" {
+			if activeSec >= threshSec && e.activeIncident.IncidentClass != "PERSISTENT" {
 				e.activeIncident.IncidentClass = "PERSISTENT"
 				_ = e.store.UpdateActiveIncidentClass(e.activeIncident.ID, "PERSISTENT")
-				log.Printf("[INCIDENT] >>> Zdarzenie #%d trwa już %d s - zakwalifikowano jako TRWAŁA AWARIA", e.activeIncident.ID, activeSec)
+				log.Printf("[INCIDENT] >>> Zdarzenie #%d trwa już %d s - zakwalifikowano jako TRWAŁA AWARIA (>%d min)", e.activeIncident.ID, activeSec, threshMin)
 			}
 		}
 	} else {

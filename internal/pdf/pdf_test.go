@@ -111,7 +111,7 @@ func TestGenerateHistoryReportPDF(t *testing.T) {
 		RouterIP: "192.168.1.1",
 	}
 
-	data, err := GenerateHistoryReportPDF(audits, incidents, nil, nil, summary, geoInfo, cfg, 300, 50)
+	data, err := GenerateHistoryReportPDF(audits, incidents, nil, nil, summary, geoInfo, cfg, 300, 50, 1)
 	if err != nil {
 		t.Fatalf("GenerateHistoryReportPDF failed: %v", err)
 	}
@@ -216,11 +216,13 @@ func TestGenerateEventsReportPDF(t *testing.T) {
 		RouterIP: "192.168.50.1",
 	}
 
-	pdfBytes, err := GenerateEventsReportPDF(incidents, summary, geoInfo, cfg, 300, 50, "all", "")
+	pdfBytes, err := GenerateEventsReportPDF(incidents, summary, geoInfo, cfg, 300, 50, "all", "", 1)
 	if err != nil {
 		t.Fatalf("GenerateEventsReportPDF failed: %v", err)
 	}
 	if len(pdfBytes) < 3000 {
 		t.Fatalf("Events PDF too small: %d bytes", len(pdfBytes))
 	}
+
+	_ = os.WriteFile("C:/Users/avn3r/.gemini/antigravity/brain/abbaf5ef-a926-4d0d-8382-52ae153b5bf3/sample_events_fixed.pdf", pdfBytes, 0644)
 }

@@ -744,6 +744,13 @@
                 <span class="field-hint">Jeśli Speedtest wykaże mniej niż np. 70% z umowy, rejestrowana jest degradacja</span>
               </div>
             </div>
+            <div class="form-row-two" style="margin-top: 0.85rem;">
+              <div class="field-box">
+                <label for="setOutageThresholdMin">Kwalifikacja awarii trwałej (minuty):</label>
+                <input type="number" id="setOutageThresholdMin" class="ops-input mono" min="1" max="1440" value="1" required>
+                <span class="field-hint">Awarie trwające dłużej niż podana wartość są kwalifikowane jako TRWAŁE (do reklamacji). Krótsze to chwilowe dropy.</span>
+              </div>
+            </div>
           </div>
 
           <!-- Sekcja 4: Diagnostyka tras (MTR) -->
@@ -843,9 +850,9 @@
             <div class="kb-card-content">
               <p>Dostawcy internetu często odrzucają reklamacje, twierdząc że „modem zgłasza się w systemie”. NetProbe gromadzi niezależny materiał dowodowy:</p>
               <ul class="kb-list">
-                <li><strong>Zdarzenia chwilowe (&lt; 1 min):</strong> Pojedyncze gubienie pakietów lub mikro-szpilki pingu. Zwykle nie stanowią podstawy prawnej do bonifikaty.</li>
-                <li><strong>Awarie trwałe (&gt; 1 min) i spadek SLA (&lt; 70%):</strong> Każde takie zdarzenie jest logowane w rejestrze z dokładną datą i czasem trwania (od–do) oraz dowodem, że router domowy odpowiadał, a łącze operatora nie przekazywało ruchu.</li>
-                <li><strong>Jak złożyć reklamację:</strong> Kliknij przycisk <code>CSV ▾</code> u góry, pobierz log zdarzeń i załącz go do zgłoszenia powołując się na Prawo Telekomunikacyjne i wytyczne UKE. Twarde logi uniemożliwiają zbycie klienta szablonową formułką.</li>
+                <li><strong>Zdarzenia chwilowe (poniżej progu kwalifikacji):</strong> Pojedyncze gubienie pakietów lub mikro-szpilki pingu. Zwykle nie stanowią podstawy prawnej do bonifikaty.</li>
+                <li><strong>Awarie trwałe (powyżej progu, np. &gt; 1 min) i spadek SLA (&lt; 70%):</strong> Każde takie zdarzenie jest logowane w rejestrze z dokładną datą i czasem trwania (od–do) oraz dowodem, że router domowy odpowiadał, a łącze operatora nie przekazywało ruchu. Próg kwalifikacji w minutach możesz skonfigurować w Ustawieniach.</li>
+                <li><strong>Jak złożyć reklamację:</strong> Kliknij przycisk <code>📄 RAPORT (PDF)</code> lub <code>CSV ▾</code> u góry, pobierz sformatowany protokół dowodowy ze zdarzeń i załącz go do zgłoszenia powołując się na Prawo Telekomunikacyjne i wytyczne UKE. Twarde logi uniemożliwiają zbycie klienta szablonową formułką.</li>
               </ul>
             </div>
           </article>
@@ -1087,11 +1094,11 @@
           </div>
           <div class="evt-stat-box evt-persistent">
             <span class="evt-stat-num" id="evtPersistentCount">0</span>
-            <span class="evt-stat-label">🔴 TRWAŁE (&gt;1 min)</span>
+            <span class="evt-stat-label" id="evtPersistentLabel">🔴 TRWAŁE (&gt;1 min)</span>
           </div>
           <div class="evt-stat-box evt-transient">
             <span class="evt-stat-num" id="evtTransientCount">0</span>
-            <span class="evt-stat-label">⚡ CHWILOWE (&lt;1 min)</span>
+            <span class="evt-stat-label" id="evtTransientLabel">⚡ CHWILOWE (&lt;1 min)</span>
           </div>
           <div class="evt-stat-box evt-sla">
             <span class="evt-stat-num" id="evtSlaCount">0</span>

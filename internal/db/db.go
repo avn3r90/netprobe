@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -429,6 +430,7 @@ func (s *Store) initSchema() error {
 		('ping_threshold_ms', '60'),
 		('packet_loss_threshold_percent', '5'),
 		('speed_threshold_percent', '70'),
+		('outage_threshold_min', '1'),
 		('test_mode', 'all'),
 		('audit_interval_min', '15'),
 		('mtr_default_target', '8.8.8.8'),
@@ -442,6 +444,7 @@ func (s *Store) initSchema() error {
 	}
 	// Migration: add incident_class column if existing DB didn't have it
 	_, _ = s.db.Exec(`ALTER TABLE incidents ADD COLUMN incident_class TEXT DEFAULT 'TRANSIENT'`)
+	_, _ = s.db.Exec(`INSERT OR IGNORE INTO settings (key, value) VALUES ('outage_threshold_min', '1')`)
 	// Migration: add details_json column to audit_runs if existing DB didn't have it
 	_, _ = s.db.Exec(`ALTER TABLE audit_runs ADD COLUMN details_json TEXT DEFAULT ''`)
 	// Migration: ensure is_configured setting exists
@@ -601,13 +604,33 @@ func (s *Store) StartIncident(inc Incident) (int64, error) {
 }
 
 func (s *Store) ResolveIncident(id int64, endTime time.Time, durationSec int64) error {
+	threshMin := 1
+	if val := s.GetSetting("outage_threshold_min", "1"); val != "" {
+		if m, err := strconv.Atoi(val); err == nil && m > 0 {
+			threshMin = m
+		}
+	}
+	threshSec := int64(threshMin * 60)
 	incidentClass := "TRANSIENT"
-	if durationSec >= 60 {
+	if durationSec >= threshSec {
 		incidentClass = "PERSISTENT"
 	}
 	query := `UPDATE incidents SET end_time = ?, duration_seconds = ?, incident_class = ?, is_active = 0 WHERE id = ?`
 	_, err := s.db.Exec(query, endTime.Format(time.RFC3339), durationSec, incidentClass, id)
 	return err
+}
+
+func (s *Store) ReclassifyIncidentsThreshold(threshMin int) error {
+	if threshMin <= 0 {
+		threshMin = 1
+	}
+	threshSec := int64(threshMin * 60)
+	_, err1 := s.db.Exec(`UPDATE incidents SET incident_class = 'PERSISTENT' WHERE duration_seconds >= ? AND is_active = 0 AND incident_type != 'SPEED_DEGRADATION'`, threshSec)
+	_, err2 := s.db.Exec(`UPDATE incidents SET incident_class = 'TRANSIENT' WHERE duration_seconds < ? AND is_active = 0 AND incident_type != 'SPEED_DEGRADATION'`, threshSec)
+	if err1 != nil {
+		return err1
+	}
+	return err2
 }
 
 func (s *Store) UpdateActiveIncidentClass(id int64, incidentClass string) error {
@@ -749,18 +772,26 @@ func (s *Store) GetDNSHistory(since time.Time) ([]DNSSample, error) {
 }
 
 func (s *Store) GetRecentIncidents(limit int, classFilter string) ([]Incident, error) {
+	threshMin := 1
+	if val := s.GetSetting("outage_threshold_min", "1"); val != "" {
+		if m, err := strconv.Atoi(val); err == nil && m > 0 {
+			threshMin = m
+		}
+	}
+	threshSec := threshMin * 60
+
 	var query string
 	switch strings.ToLower(classFilter) {
 	case "persistent":
-		query = `SELECT id, start_time, end_time, duration_seconds, incident_type, COALESCE(incident_class, 'TRANSIENT'), root_cause, description, is_active
+		query = fmt.Sprintf(`SELECT id, start_time, end_time, duration_seconds, incident_type, COALESCE(incident_class, 'TRANSIENT'), root_cause, description, is_active
 			FROM incidents 
-			WHERE incident_class = 'PERSISTENT' OR (is_active = 1 AND (strftime('%s','now') - strftime('%s', start_time)) >= 60)
-			ORDER BY id DESC LIMIT ?`
+			WHERE incident_class = 'PERSISTENT' OR (is_active = 1 AND (strftime('%%s','now') - strftime('%%s', start_time)) >= %d)
+			ORDER BY id DESC LIMIT ?`, threshSec)
 	case "transient":
-		query = `SELECT id, start_time, end_time, duration_seconds, incident_type, COALESCE(incident_class, 'TRANSIENT'), root_cause, description, is_active
+		query = fmt.Sprintf(`SELECT id, start_time, end_time, duration_seconds, incident_type, COALESCE(incident_class, 'TRANSIENT'), root_cause, description, is_active
 			FROM incidents 
-			WHERE (incident_class = 'TRANSIENT' OR incident_class IS NULL) AND (is_active = 0 OR (strftime('%s','now') - strftime('%s', start_time)) < 60)
-			ORDER BY id DESC LIMIT ?`
+			WHERE (incident_class = 'TRANSIENT' OR incident_class IS NULL) AND (is_active = 0 OR (strftime('%%s','now') - strftime('%%s', start_time)) < %d)
+			ORDER BY id DESC LIMIT ?`, threshSec)
 	default:
 		query = `SELECT id, start_time, end_time, duration_seconds, incident_type, COALESCE(incident_class, 'TRANSIENT'), root_cause, description, is_active
 			FROM incidents ORDER BY id DESC LIMIT ?`

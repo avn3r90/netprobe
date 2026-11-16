@@ -1015,12 +1015,23 @@ async function toggleTarget(id, host, builtin, enabled) {
   }
 }
 
+function getOutageThresholdMin() {
+  if (cachedSettings && cachedSettings.settings && cachedSettings.settings.outage_threshold_min) {
+    const val = parseInt(cachedSettings.settings.outage_threshold_min, 10);
+    if (!isNaN(val) && val > 0) return val;
+  }
+  return 1;
+}
+
 // 7. Incidents Ledger (High-Contrast Diagnostic View)
 async function fetchIncidents() {
   try {
     const res = await fetch(`/api/incidents?limit=100&class=${currentIncidentClass}`);
     const incidents = await res.json();
     cachedIncidents = incidents || [];
+
+    const threshMin = getOutageThresholdMin();
+    const threshSec = threshMin * 60;
 
     let total = cachedIncidents.length;
     let persistentCount = 0;
@@ -1029,7 +1040,7 @@ async function fetchIncidents() {
     let totalDowntimeSec = 0;
 
     cachedIncidents.forEach(inc => {
-      const isPersistent = inc.incident_class === 'PERSISTENT' || inc.duration_seconds >= 60;
+      const isPersistent = inc.incident_class === 'PERSISTENT' || inc.duration_seconds >= threshSec;
       const isSla = inc.incident_type === 'SPEED_DEGRADATION';
       if (isSla) {
         slaCount++;
@@ -1054,9 +1065,19 @@ async function fetchIncidents() {
 
     // 2. Side Panel Quick Overview Card
     const sidePersistent = document.getElementById('sideEvtPersistent');
-    if (sidePersistent) sidePersistent.innerText = String(persistentCount);
+    if (sidePersistent) {
+      sidePersistent.innerText = String(persistentCount);
+      if (sidePersistent.parentElement) {
+        sidePersistent.parentElement.title = `Awarie trwające powyżej ${threshMin} min (do reklamacji)`;
+      }
+    }
     const sideTransient = document.getElementById('sideEvtTransient');
-    if (sideTransient) sideTransient.innerText = String(transientCount);
+    if (sideTransient) {
+      sideTransient.innerText = String(transientCount);
+      if (sideTransient.parentElement) {
+        sideTransient.parentElement.title = `Chwilowe dropy poniżej ${threshMin} min`;
+      }
+    }
     const sideSla = document.getElementById('sideEvtSla');
     if (sideSla) sideSla.innerText = String(slaCount);
     const sideTotal = document.getElementById('sideEvtTotal');
@@ -1069,7 +1090,7 @@ async function fetchIncidents() {
         sideRecentBox.innerHTML = `<span style="color:#ef4444; font-weight:700;">🔴 TRWA: ${activeInc.incident_type}</span><div style="font-size:0.68rem; color:#fca5a5; margin-top:2px;">${formatRelativeTime(activeInc.start_time)} (${formatDuration(activeInc.duration_seconds)})</div>`;
       } else if (cachedIncidents.length > 0) {
         const last = cachedIncidents[0];
-        const isPers = last.incident_class === 'PERSISTENT' || last.duration_seconds >= 60;
+        const isPers = last.incident_class === 'PERSISTENT' || last.duration_seconds >= threshSec;
         const color = isPers ? '#ef4444' : '#f59e0b';
         sideRecentBox.innerHTML = `<span>Ostatnie: <strong style="color:${color};">${last.incident_type}</strong></span><div style="font-size:0.68rem; color:#94a3b8; margin-top:2px;">${formatRelativeTime(last.start_time)} (${formatDuration(last.duration_seconds)})</div>`;
       } else {
@@ -1089,6 +1110,20 @@ async function fetchIncidents() {
     const mDown = document.getElementById('evtTotalDowntime');
     if (mDown) mDown.innerText = formatDuration(totalDowntimeSec);
 
+    // Update dynamic threshold labels in modal
+    const evtPersLbl = document.getElementById('evtPersistentLabel');
+    if (evtPersLbl) evtPersLbl.innerText = `🔴 TRWAŁE (>${threshMin} min)`;
+    const evtTransLbl = document.getElementById('evtTransientLabel');
+    if (evtTransLbl) evtTransLbl.innerText = `⚡ CHWILOWE (<${threshMin} min)`;
+
+    const tabPers = document.getElementById('evtFilterPersistent');
+    if (tabPers) {
+      tabPers.innerText = `🔴 Trwałe (>${threshMin} min)`;
+      tabPers.title = `Awarie trwające ponad ${threshMin} min — podstawa do reklamacji`;
+    }
+    const tabTrans = document.getElementById('evtFilterTransient');
+    if (tabTrans) tabTrans.innerText = `⚡ Chwilowe (<${threshMin} min)`;
+
     // 4. Render Table in Modal
     filterAndRenderEventsTable();
 
@@ -1100,6 +1135,9 @@ async function fetchIncidents() {
 function filterAndRenderEventsTable() {
   const tbody = document.getElementById('eventsTableBody');
   if (!tbody) return;
+
+  const threshMin = getOutageThresholdMin();
+  const threshSec = threshMin * 60;
 
   let filtered = cachedIncidents;
   if (evtSearchQuery) {
@@ -1123,14 +1161,14 @@ function filterAndRenderEventsTable() {
     const timeStr = dt.toLocaleTimeString('pl-PL', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
     const relTime = formatRelativeTime(inc.start_time);
 
-    const isPersistent = inc.incident_class === 'PERSISTENT' || inc.duration_seconds >= 60;
+    const isPersistent = inc.incident_class === 'PERSISTENT' || inc.duration_seconds >= threshSec;
     const isSla = inc.incident_type === 'SPEED_DEGRADATION';
 
     let classBadge = '';
     if (isSla) {
       classBadge = '<span class="inc-card-badge badge-sla">📉 SLA SPADEK</span>';
     } else if (isPersistent) {
-      classBadge = '<span class="inc-card-badge badge-persistent">🔴 TRWAŁA (&gt;1m)</span>';
+      classBadge = `<span class="inc-card-badge badge-persistent">🔴 TRWAŁA (&gt;${threshMin}m)</span>`;
     } else {
       classBadge = '<span class="inc-card-badge badge-transient">⚡ CHWILOWA</span>';
     }
@@ -1233,6 +1271,19 @@ async function fetchSettings() {
     }
     updateRibbonHealth();
 
+    const threshMin = getOutageThresholdMin();
+    const evtPersLbl = document.getElementById('evtPersistentLabel');
+    if (evtPersLbl) evtPersLbl.innerText = `🔴 TRWAŁE (>${threshMin} min)`;
+    const evtTransLbl = document.getElementById('evtTransientLabel');
+    if (evtTransLbl) evtTransLbl.innerText = `⚡ CHWILOWE (<${threshMin} min)`;
+    const tabPers = document.getElementById('evtFilterPersistent');
+    if (tabPers) {
+      tabPers.innerText = `🔴 Trwałe (>${threshMin} min)`;
+      tabPers.title = `Awarie trwające ponad ${threshMin} min — podstawa do reklamacji`;
+    }
+    const tabTrans = document.getElementById('evtFilterTransient');
+    if (tabTrans) tabTrans.innerText = `⚡ Chwilowe (<${threshMin} min)`;
+
     // Auto-open settings modal on first run if not configured yet
     const isConfigured = s.is_configured === '1' || localStorage.getItem('netprobe_configured') === '1';
     if (!isConfigured && !window._firstRunPromptShown) {
@@ -1277,6 +1328,8 @@ function openSettingsModal(isFirstRun = false) {
     document.getElementById('setPingThreshold').value = s.ping_threshold_ms || 60;
     document.getElementById('setLossThreshold').value = s.packet_loss_threshold_percent || 5;
     document.getElementById('setSpeedThreshold').value = s.speed_threshold_percent || 70;
+    const outageThresh = document.getElementById('setOutageThresholdMin');
+    if (outageThresh) outageThresh.value = s.outage_threshold_min || 1;
 
     const mtrTarget = document.getElementById('setMtrTarget');
     if (mtrTarget) mtrTarget.value = s.mtr_default_target || '8.8.8.8';
@@ -1311,6 +1364,7 @@ async function saveSettings(e) {
     ping_threshold_ms: document.getElementById('setPingThreshold').value,
     packet_loss_threshold_percent: document.getElementById('setLossThreshold').value,
     speed_threshold_percent: document.getElementById('setSpeedThreshold').value,
+    outage_threshold_min: (document.getElementById('setOutageThresholdMin') ? document.getElementById('setOutageThresholdMin').value : '1') || '1',
     mtr_default_target: (document.getElementById('setMtrTarget') ? document.getElementById('setMtrTarget').value.trim() : '8.8.8.8') || '8.8.8.8',
     auto_mtr_mode: (document.getElementById('setAutoMtrMode') ? document.getElementById('setAutoMtrMode').value : 'failed') || 'failed',
     is_configured: '1',
@@ -1327,6 +1381,7 @@ async function saveSettings(e) {
       localStorage.setItem('netprobe_configured', '1');
       closeModal('modalSettings');
       await fetchSettings();
+      await fetchIncidents();
       await fetchStatus();
       await fetchTargets();
       alert('Ustawienia i progi SLA zapisane pomyślnie.');

@@ -724,7 +724,12 @@ func GenerateHistoryReportPDF(
 	geoInfo *geo.Info,
 	cfg *config.Config,
 	nomDown, nomUp float64,
+	threshMin int,
 ) ([]byte, error) {
+	if threshMin <= 0 {
+		threshMin = 1
+	}
+	threshSec := int64(threshMin * 60)
 	pdf := gofpdf.New("P", "mm", "A4", "")
 	pdf.SetMargins(14, 14, 14)
 	pdf.SetAutoPageBreak(true, 14)
@@ -1057,10 +1062,10 @@ func GenerateHistoryReportPDF(
 			if inc.DurationSeconds >= 60 {
 				durStr = fmt.Sprintf("%dm %ds", inc.DurationSeconds/60, inc.DurationSeconds%60)
 			}
-			classStr := "CHWILOWA (<1m)"
+			classStr := fmt.Sprintf("CHWILOWA (<%dm)", threshMin)
 			classColor := colAmberText
-			if inc.IncidentClass == "PERSISTENT" || inc.DurationSeconds >= 60 {
-				classStr = "TRWALA (>1m)"
+			if inc.IncidentClass == "PERSISTENT" || inc.DurationSeconds >= threshSec {
+				classStr = fmt.Sprintf("TRWALA (>%dm)", threshMin)
 				classColor = colRedText
 			}
 			causeStr := fmt.Sprintf("%s (%s)", inc.IncidentType, inc.RootCause)
@@ -1133,7 +1138,13 @@ func GenerateEventsReportPDF(
 	cfg *config.Config,
 	nomDown, nomUp float64,
 	classFilter, searchFilter string,
+	threshMin int,
 ) ([]byte, error) {
+	if threshMin <= 0 {
+		threshMin = 1
+	}
+	threshSec := int64(threshMin * 60)
+
 	pdf := gofpdf.New("P", "mm", "A4", "")
 	pdf.SetMargins(14, 14, 14)
 	pdf.SetAutoPageBreak(true, 14)
@@ -1166,7 +1177,7 @@ func GenerateEventsReportPDF(
 	pdf.SetX(18)
 	pdf.SetFont("Arial", "", 8.5)
 	pdf.SetTextColor(226, 232, 240)
-	pdf.CellFormat(140, 4.5, cleanStr("Pelna ewidencja incydentow jakosciowych, awarii trwalych (>1 min), dropow i degradacji SLA"), "", 1, "L", false, 0, "")
+	pdf.CellFormat(140, 4.5, cleanStr(fmt.Sprintf("Pelna ewidencja incydentow jakosciowych, awarii trwalych (>%d min), dropow i degradacji SLA", threshMin)), "", 1, "L", false, 0, "")
 
 	pdf.SetX(18)
 	pdf.SetFont("Arial", "I", 7.5)
@@ -1174,9 +1185,9 @@ func GenerateEventsReportPDF(
 	nowFormatted := time.Now().Format("2006-01-02 15:04:05")
 	filterLabel := "Wszystkie incydenty"
 	if classFilter == "persistent" {
-		filterLabel = "Tylko awarie trwale (>1 min)"
+		filterLabel = fmt.Sprintf("Tylko awarie trwale (>%d min)", threshMin)
 	} else if classFilter == "transient" {
-		filterLabel = "Tylko zdarzenia chwilowe (<1 min)"
+		filterLabel = fmt.Sprintf("Tylko zdarzenia chwilowe (<%d min)", threshMin)
 	}
 	if searchFilter != "" {
 		filterLabel += fmt.Sprintf(" [Filtr: %s]", searchFilter)
@@ -1259,7 +1270,7 @@ func GenerateEventsReportPDF(
 	var persistentCount, transientCount, slaCount int
 	var totalDowntimeSec int64
 	for _, inc := range incidents {
-		if inc.IncidentClass == "PERSISTENT" || inc.DurationSeconds >= 60 {
+		if inc.IncidentClass == "PERSISTENT" || inc.DurationSeconds >= threshSec {
 			persistentCount++
 		} else {
 			transientCount++
@@ -1301,7 +1312,7 @@ func GenerateEventsReportPDF(
 		pdf.Rect(x, tileY, tileW, 1.2, "F")
 
 		pdf.SetXY(x+1.5, tileY+2.5)
-		pdf.SetFont("Arial", "B", 6)
+		pdf.SetFont("Arial", "B", 5.8)
 		pdf.SetTextColor(colSlateMuted[0], colSlateMuted[1], colSlateMuted[2])
 		pdf.CellFormat(tileW-3, 3, cleanStr(label), "", 1, "L", false, 0, "")
 
@@ -1322,8 +1333,8 @@ func GenerateEventsReportPDF(
 	}
 
 	drawEvtTile(0, "WSZYSTKIE ZDARZENIA", fmt.Sprintf("%d", len(incidents)), "Pelny dziennik", "NEUTRAL")
-	drawEvtTile(1, "AWARIE TRWALE (>1M)", fmt.Sprintf("%d", persistentCount), "Podstawa reklamacji", "BAD")
-	drawEvtTile(2, "CHWILOWE DROPY (<1M)", fmt.Sprintf("%d", transientCount), "Mikro-przerwy", "WARN")
+	drawEvtTile(1, fmt.Sprintf("TRWALE (>%dM)", threshMin), fmt.Sprintf("%d", persistentCount), "Podstawa reklamacji", "BAD")
+	drawEvtTile(2, fmt.Sprintf("CHWILOWE (<%dM)", threshMin), fmt.Sprintf("%d", transientCount), "Mikro-przerwy", "WARN")
 	drawEvtTile(3, "SPADEK SLA (PREDKOSC)", fmt.Sprintf("%d", slaCount), "Wymogi UKE <70%", "WARN")
 	drawEvtTile(4, "LACZNY DOWNTIME", downtimeStr, "Suma przerw lacza", "BAD")
 	drawEvtTile(5, "UPTIME SYGNALU", fmt.Sprintf("%.2f%%", uptimePct), "Norma: >99.5%", "GOOD")
@@ -1336,15 +1347,16 @@ func GenerateEventsReportPDF(
 
 	renderTableHeader := func() {
 		pdf.SetFillColor(colNavyDark[0], colNavyDark[1], colNavyDark[2])
+		pdf.SetDrawColor(colBorder[0], colBorder[1], colBorder[2])
 		pdf.SetTextColor(255, 255, 255)
-		pdf.SetFont("Arial", "B", 7)
-		pdf.CellFormat(25, 5, cleanStr("DATA / GODZINA"), "1", 0, "C", true, 0, "")
-		pdf.CellFormat(28, 5, cleanStr("TYP INCYDENTU"), "1", 0, "C", true, 0, "")
-		pdf.CellFormat(24, 5, cleanStr("KLASA"), "1", 0, "C", true, 0, "")
-		pdf.CellFormat(18, 5, cleanStr("CZAS"), "1", 0, "C", true, 0, "")
-		pdf.CellFormat(25, 5, cleanStr("ZRODLO AWARII"), "1", 0, "C", true, 0, "")
-		pdf.CellFormat(18, 5, cleanStr("STATUS"), "1", 0, "C", true, 0, "")
-		pdf.CellFormat(44, 5, cleanStr("OPIS DIAGNOSTYCZNY"), "1", 1, "L", true, 0, "")
+		pdf.SetFont("Arial", "B", 6.8)
+		pdf.CellFormat(25, 5.2, cleanStr("DATA / GODZINA"), "1", 0, "C", true, 0, "")
+		pdf.CellFormat(26, 5.2, cleanStr("TYP INCYDENTU"), "1", 0, "C", true, 0, "")
+		pdf.CellFormat(22, 5.2, cleanStr("KLASA"), "1", 0, "C", true, 0, "")
+		pdf.CellFormat(16, 5.2, cleanStr("CZAS"), "1", 0, "C", true, 0, "")
+		pdf.CellFormat(24, 5.2, cleanStr("ZRODLO AWARII"), "1", 0, "C", true, 0, "")
+		pdf.CellFormat(18, 5.2, cleanStr("STATUS"), "1", 0, "C", true, 0, "")
+		pdf.CellFormat(51, 5.2, cleanStr("OPIS DIAGNOSTYCZNY"), "1", 1, "L", true, 0, "")
 	}
 
 	renderTableHeader()
@@ -1361,38 +1373,46 @@ func GenerateEventsReportPDF(
 			}
 
 			fill := (i%2 == 1)
-			if fill {
-				pdf.SetFillColor(colCardBg[0], colCardBg[1], colCardBg[2])
-			} else {
-				pdf.SetFillColor(255, 255, 255)
+			rowBg := colCardBg
+			if !fill {
+				rowBg = []int{255, 255, 255}
 			}
 
-			rowY := pdf.GetY()
-			rowH := 6.2
+			rowH := 5.2
 
-			pdf.SetFont("Arial", "", 6.8)
-			pdf.SetTextColor(colSlateDark[0], colSlateDark[1], colSlateDark[2])
+			// Ensure draw color is always reset to standard table border color
+			pdf.SetDrawColor(colBorder[0], colBorder[1], colBorder[2])
 
 			// 1. Data/Czas
 			timeStr := inc.StartTime.Format("2006-01-02 15:04:05")
+			pdf.SetFont("Arial", "", 6.2)
+			pdf.SetTextColor(colSlateDark[0], colSlateDark[1], colSlateDark[2])
+			pdf.SetFillColor(rowBg[0], rowBg[1], rowBg[2])
 			pdf.CellFormat(25, rowH, cleanStr(timeStr), "1", 0, "C", fill, 0, "")
 
 			// 2. Typ
-			pdf.SetFont("Arial", "B", 6.5)
-			pdf.CellFormat(28, rowH, cleanStr(inc.IncidentType), "1", 0, "L", fill, 0, "")
+			pdf.SetFont("Arial", "B", 6.0)
+			pdf.SetTextColor(colSlateDark[0], colSlateDark[1], colSlateDark[2])
+			pdf.CellFormat(26, rowH, cleanStr(inc.IncidentType), "1", 0, "L", fill, 0, "")
 
-			// 3. Klasa (Badge)
-			klasaText := "CHWILOWA"
-			badgeType := "WARN"
-			if inc.IncidentClass == "PERSISTENT" || inc.DurationSeconds >= 60 {
-				klasaText = "TRWALA (>1M)"
-				badgeType = "BAD"
+			// 3. Klasa (Wyciszone, jednolite pole tekstowe z dopasowanym tłem)
+			isPersistent := inc.IncidentClass == "PERSISTENT" || inc.DurationSeconds >= threshSec
+			klasaText := fmt.Sprintf("CHWILOWA (<%dM)", threshMin)
+			klasaTextCol := colAmberText
+			klasaBgCol := colAmberBg
+			if isPersistent {
+				klasaText = fmt.Sprintf("TRWALA (>%dM)", threshMin)
+				klasaTextCol = colRedText
+				klasaBgCol = colRedBg
 			} else if inc.IncidentType == "SPEED_DEGRADATION" {
 				klasaText = "SLA SPADEK"
-				badgeType = "WARN"
+				klasaTextCol = []int{126, 34, 206} // Purple
+				klasaBgCol = []int{243, 232, 255}
 			}
-			pdf.CellFormat(24, rowH, "", "1", 0, "C", fill, 0, "")
-			drawBadge(pdf, 14+25+28+1.5, rowY+1.1, 21, 4.0, klasaText, badgeType)
+			pdf.SetFont("Arial", "B", 5.8)
+			pdf.SetTextColor(klasaTextCol[0], klasaTextCol[1], klasaTextCol[2])
+			pdf.SetFillColor(klasaBgCol[0], klasaBgCol[1], klasaBgCol[2])
+			pdf.CellFormat(22, rowH, cleanStr(klasaText), "1", 0, "C", true, 0, "")
 
 			// 4. Czas trwania
 			durStr := fmt.Sprintf("%ds", inc.DurationSeconds)
@@ -1401,44 +1421,58 @@ func GenerateEventsReportPDF(
 			} else if inc.DurationSeconds >= 60 {
 				durStr = fmt.Sprintf("%dm %ds", inc.DurationSeconds/60, inc.DurationSeconds%60)
 			}
-			pdf.SetFont("Arial", "", 6.8)
-			pdf.SetTextColor(colSlateDark[0], colSlateDark[1], colSlateDark[2])
-			pdf.CellFormat(18, rowH, cleanStr(durStr), "1", 0, "C", fill, 0, "")
+			pdf.SetFont("Arial", "", 6.2)
+			if inc.IsActive {
+				pdf.SetFont("Arial", "B", 6.0)
+				pdf.SetTextColor(colRedText[0], colRedText[1], colRedText[2])
+			} else {
+				pdf.SetTextColor(colSlateDark[0], colSlateDark[1], colSlateDark[2])
+			}
+			pdf.SetFillColor(rowBg[0], rowBg[1], rowBg[2])
+			pdf.CellFormat(16, rowH, cleanStr(durStr), "1", 0, "C", fill, 0, "")
 
 			// 5. Zrodlo awarii
 			srcText := "AWARIA ISP (WAN)"
+			srcTextCol := colRedText
+			srcBgCol := colRedBg
 			switch inc.RootCause {
 			case "LOCAL_ROUTER":
 				srcText = "ROUTER LAN"
+				srcTextCol = colCyanGlow
+				srcBgCol = []int{240, 253, 250}
 			case "DNS_SERVER":
-				srcText = "SERWER DNS"
+				srcText = "RESOLVER DNS"
+				srcTextCol = []int{126, 34, 206}
+				srcBgCol = []int{243, 232, 255}
 			}
-			pdf.SetFont("Arial", "B", 6.2)
-			if inc.RootCause == "LOCAL_ROUTER" {
-				pdf.SetTextColor(colCyanGlow[0], colCyanGlow[1], colCyanGlow[2])
-			} else {
-				pdf.SetTextColor(colRedBorder[0], colRedBorder[1], colRedBorder[2])
-			}
-			pdf.CellFormat(25, rowH, cleanStr(srcText), "1", 0, "C", fill, 0, "")
+			pdf.SetFont("Arial", "B", 5.6)
+			pdf.SetTextColor(srcTextCol[0], srcTextCol[1], srcTextCol[2])
+			pdf.SetFillColor(srcBgCol[0], srcBgCol[1], srcBgCol[2])
+			pdf.CellFormat(24, rowH, cleanStr(srcText), "1", 0, "C", true, 0, "")
 
-			// 6. Status (Badge)
+			// 6. Status
 			statusText := "ROZWIAZANA"
-			statBadge := "GOOD"
+			statTextCol := colGreenText
+			statBgCol := colGreenBg
 			if inc.IsActive {
 				statusText = "AKTYWNA"
-				statBadge = "BAD"
+				statTextCol = colRedText
+				statBgCol = colRedBg
 			}
-			pdf.CellFormat(18, rowH, "", "1", 0, "C", fill, 0, "")
-			drawBadge(pdf, 14+25+28+24+18+25+1.2, rowY+1.1, 15.6, 4.0, statusText, statBadge)
+			pdf.SetFont("Arial", "B", 5.8)
+			pdf.SetTextColor(statTextCol[0], statTextCol[1], statTextCol[2])
+			pdf.SetFillColor(statBgCol[0], statBgCol[1], statBgCol[2])
+			pdf.CellFormat(18, rowH, cleanStr(statusText), "1", 0, "C", true, 0, "")
 
-			// 7. Opis
-			pdf.SetFont("Arial", "", 6.2)
+			// 7. Opis diagnostyczny
+			pdf.SetFont("Arial", "", 5.8)
 			pdf.SetTextColor(colBodyText[0], colBodyText[1], colBodyText[2])
+			pdf.SetFillColor(rowBg[0], rowBg[1], rowBg[2])
 			descText := inc.Description
-			if len(descText) > 65 {
-				descText = descText[:62] + "..."
+			if len(descText) > 75 {
+				descText = descText[:72] + "..."
 			}
-			pdf.CellFormat(44, rowH, cleanStr(descText), "1", 1, "L", fill, 0, "")
+			pdf.CellFormat(51, rowH, cleanStr(descText), "1", 1, "L", fill, 0, "")
 		}
 	}
 
@@ -1465,9 +1499,10 @@ func GenerateEventsReportPDF(
 	pdf.SetXY(19, legalBoxY+6.5)
 	pdf.SetFont("Arial", "", 6.8)
 	pdf.SetTextColor(colBodyText[0], colBodyText[1], colBodyText[2])
-	legalFormula := "Niniejszy dziennik zdarzen stanowi dowod techniczny wygenerowany przez certyfikowany silnik audytowy NetProbe v0.3.\n" +
-		"Zgodnie z art. 106 ust. 1 i 2 ustawy Prawo Telekomunikacyjne oraz Rozporzadzeniem PE i Rady (UE) 2015/2120, dostawca uslug ma obowiazek swiadczenia uslug o okreslonych w umowie parametrach jakosciowych.\n" +
-		"Kazda awaria trwala (>1 min) oraz ciagla degradacja przepustowosci ponizej 70% deklarowanej wartosci stanowi nienalezyte wykonanie umowy i uprawnia abonenta do zadoscuczynienia, obnizenia abonamentu lub rozwiazania umowy z winy operatora."
+	legalFormula := fmt.Sprintf("Niniejszy dziennik zdarzen stanowi dowod techniczny wygenerowany przez certyfikowany silnik audytowy NetProbe v0.3.\n"+
+		"Zgodnie z art. 106 ust. 1 i 2 ustawy Prawo Telekomunikacyjne oraz Rozporzadzeniem PE i Rady (UE) 2015/2120, dostawca uslug ma obowiazek swiadczenia uslug o okreslonych w umowie parametrach jakosciowych.\n"+
+		"Kazda awaria trwala (>%d min) oraz ciagla degradacja przepustowosci ponizej 70%% deklarowanej wartosci stanowi nienalezyte wykonanie umowy i uprawnia abonenta do zadoscuczynienia, obnizenia abonamentu lub rozwiazania umowy z winy operatora.",
+		threshMin)
 	pdf.MultiCell(174, 3.5, cleanStr(legalFormula), "", "L", false)
 
 	var buf bytes.Buffer

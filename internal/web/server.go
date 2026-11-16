@@ -553,6 +553,12 @@ func (s *Server) handleSaveSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if val, ok := payload["outage_threshold_min"]; ok {
+		if m, err := strconv.Atoi(val); err == nil && m > 0 {
+			_ = s.store.ReclassifyIncidentsThreshold(m)
+		}
+	}
+
 	writeJSON(w, http.StatusOK, map[string]string{
 		"message": "Ustawienia i progi SLA zapisane pomyślnie.",
 	})
@@ -739,7 +745,13 @@ func (s *Server) handleExportPDFHistory(w http.ResponseWriter, r *http.Request) 
 	nomDown, _ := strconv.ParseFloat(nomDownStr, 64)
 	nomUp, _ := strconv.ParseFloat(nomUpStr, 64)
 
-	pdfBytes, err := pdf.GenerateHistoryReportPDF(audits, incidents, speedtests, bufferbloats, &summary, &geoInfo, s.cfg, nomDown, nomUp)
+	threshMinStr := s.store.GetSetting("outage_threshold_min", "1")
+	threshMin, _ := strconv.Atoi(threshMinStr)
+	if threshMin <= 0 {
+		threshMin = 1
+	}
+
+	pdfBytes, err := pdf.GenerateHistoryReportPDF(audits, incidents, speedtests, bufferbloats, &summary, &geoInfo, s.cfg, nomDown, nomUp, threshMin)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "Błąd generowania raportu PDF historii: "+err.Error())
 		return
@@ -786,7 +798,13 @@ func (s *Server) handleExportPDFEvents(w http.ResponseWriter, r *http.Request) {
 	nomDown, _ := strconv.ParseFloat(nomDownStr, 64)
 	nomUp, _ := strconv.ParseFloat(nomUpStr, 64)
 
-	pdfBytes, err := pdf.GenerateEventsReportPDF(filtered, &summary, &geoInfo, s.cfg, nomDown, nomUp, classFilter, searchFilter)
+	threshMinStr := s.store.GetSetting("outage_threshold_min", "1")
+	threshMin, _ := strconv.Atoi(threshMinStr)
+	if threshMin <= 0 {
+		threshMin = 1
+	}
+
+	pdfBytes, err := pdf.GenerateEventsReportPDF(filtered, &summary, &geoInfo, s.cfg, nomDown, nomUp, classFilter, searchFilter, threshMin)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "Błąd generowania raportu PDF zdarzeń: "+err.Error())
 		return
