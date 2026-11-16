@@ -1,12 +1,27 @@
-# ⚡ NetProbe v0.3 - Konsola Telemetrii i Diagnostyki Sieciowej NOC
+# ⚡ NetProbe v0.4.0 - Konsola Telemetrii i Diagnostyki Sieciowej
 
 Zaawansowane narzędzie w **Go (Golang)** do ciągłego próbkowania sieci, monitorowania opóźnień (Ping), stabilności (Jitter, Packet Loss), przepustowości (Speedtest SLA), diagnostyki przeskoków (**MTR / Traceroute**) oraz dostępności usług (DNS, HTTP).
 
-Zaprojektowane w stylistyce **NOC (Network Operations Center)** z interaktywną topologią sieci w czasie rzeczywistym, kalkulatorem transferów SLA, pełnoekranową analizą zakładek i bazą **SQLite** (retencja 14 dni).
+Zaprojektowane w stylistyce konsoli operacyjnej z interaktywną topologią sieci w czasie rzeczywistym, kalkulatorem transferów SLA, pełnoekranową analizą zakładek i bazą **SQLite** (retencja 14 dni).
 
 ---
 
-## 🌟 Nowe możliwości w v0.3
+## 🌟 Nowe możliwości w v0.4.0
+
+1. **Perfekcyjna czytelność i układ tabel w raportach PDF:**
+   - Wyeliminowano nachodzenie na siebie tekstu i komórek w tabelach ewidencji incydentów w raportach PDF (Zgłoszenie Reklamacyjne / Historia 14 dni oraz Rejestr Zdarzeń).
+   - Wprowadzono precyzyjny 7-kolumnowy układ tabeli z podziałem na `TYP INCYDENTU`, `KLASA`, `CZAS`, `ŹRÓDŁO AWARII`, `STATUS` i `OPIS DIAGNOSTYCZNY`.
+   - Zabezpieczono komórki przed przelewaniem tekstu i wyciekiem kolorów obramowań.
+2. **Kwalifikacja awarii trwałej i naruszeń SLA (Opcja A - Zgodna z UKE & ITIL):**
+   - Konfigurowalny w minutach próg awarii trwałej w Ustawieniach (domyślnie 1 min).
+   - Rozróżnienie awarii ciągłych (`OUTAGE`, `PACKET_LOSS`, `HIGH_LATENCY`) ze statusem `TRWA TERAZ` / `ROZWIĄZANA` od punktowych próbkowania wydajnościowego (`SPEED_DEGRADATION`) ze statusem `ODNOTOWANO` i czasem trwania `Pomiar punktowy`.
+   - Automatyczne domykanie osieroconych zdarzeń po restarcie systemu (`CloseStaleActiveIncidents`).
+3. **Ujednolicenie oznaczeń wersji:**
+   - Uproszczenie oznaczenia wersji do czystego `v0.4.0`.
+
+---
+
+## 🌟 Poprzednie nowości (v0.3)
 
 1. **Dedykowany Raport PDF Rejestru Zdarzeń i Dziennika Awarii (`📄 RAPORT (PDF)`):**
    - Bezpośredni eksport pełnego dziennika incydentów sieciowych z okna "Rejestr zdarzeń i awarii" do profesjonalnego wielostronicowego formatu PDF.

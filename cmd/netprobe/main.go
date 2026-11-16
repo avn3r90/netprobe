@@ -13,7 +13,7 @@ import (
 	"netprobe/internal/web"
 )
 
-const Version = "0.3"
+const Version = "0.4.0"
 
 func main() {
 	log.Println("==================================================")

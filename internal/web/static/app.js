@@ -1,4 +1,4 @@
-// NetProbe NOC Cyber-Telemetry Engine v0.3
+// NetProbe Cyber-Telemetry Engine v0.4.0
 let currentRange = '24h';
 let pingChart = null;
 let lossChart = null;

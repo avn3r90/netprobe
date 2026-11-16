@@ -118,6 +118,7 @@ func TestGenerateHistoryReportPDF(t *testing.T) {
 	if len(data) < 1000 {
 		t.Fatalf("History PDF byte slice suspiciously short: %d bytes", len(data))
 	}
+	_ = os.WriteFile("C:/Users/avn3r/.gemini/antigravity/brain/abbaf5ef-a926-4d0d-8382-52ae153b5bf3/sample_history_fixed.pdf", data, 0644)
 }
 
 func TestGenerateAuditReportPDF_UserCase(t *testing.T) {
