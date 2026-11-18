@@ -1152,6 +1152,42 @@ body.noc-theme {
   gap: 0.75rem;
 }
 
+/* Specialized 8-metric grid for Latency Analytics in modalPing */
+#pingDeepStatsGrid {
+  display: grid;
+  gap: 0.65rem;
+  margin-top: 0.85rem;
+}
+
+/* 4x2 Layout (Default: 2 rows of 4 cards, perfectly balanced) */
+#pingDeepStatsGrid.grid-4x2,
+#pingDeepStatsGrid:not(.grid-8x1) {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+/* 1-Row Layout (8 cards in 1 row) */
+#pingDeepStatsGrid.grid-8x1 {
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  gap: 0.45rem;
+}
+
+#pingDeepStatsGrid.grid-8x1 .deep-stat-cell {
+  padding: 0.55rem 0.6rem;
+}
+
+#pingDeepStatsGrid.grid-8x1 .d-label {
+  font-size: 0.56rem;
+  letter-spacing: 0.2px;
+}
+
+#pingDeepStatsGrid.grid-8x1 .d-val {
+  font-size: 1.15rem;
+}
+
+#pingDeepStatsGrid.grid-8x1 .d-sub {
+  display: none;
+}
+
 .deep-stat-cell {
   background: var(--bg-deep);
   border: 1px solid var(--border-subtle);
@@ -1159,12 +1195,17 @@ body.noc-theme {
   padding: 0.65rem 0.9rem;
   display: flex;
   flex-direction: column;
+  min-width: 0;
+  transition: all 0.2s ease;
 }
 
 .d-label {
   font-family: var(--mono-font);
   font-size: 0.62rem;
   color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .d-val {
@@ -1172,6 +1213,38 @@ body.noc-theme {
   font-weight: 800;
   color: var(--text-pure);
   margin-top: 2px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.d-sub {
+  font-family: var(--mono-font);
+  font-size: 0.62rem;
+  font-weight: 600;
+  color: var(--text-muted);
+  margin-top: 2px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Responsive fallbacks for #pingDeepStatsGrid */
+@media (max-width: 860px) {
+  #pingDeepStatsGrid.grid-8x1 {
+    grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+  }
+  #pingDeepStatsGrid.grid-8x1 .d-sub {
+    display: block;
+  }
+}
+
+@media (max-width: 600px) {
+  #pingDeepStatsGrid.grid-8x1,
+  #pingDeepStatsGrid.grid-4x2,
+  #pingDeepStatsGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  }
 }
 
 /* Filter Chip Bar */

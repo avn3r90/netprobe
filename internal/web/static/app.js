@@ -176,6 +176,32 @@ function setupEventListeners() {
   const btnTestTG = document.getElementById('btnTestTrafficGuard');
   if (btnTestTG) btnTestTG.addEventListener('click', testTrafficGuardLive);
 
+  // Ping Stats Grid Layout Toggle (1 Rząd vs 2 Rzędy 4x2)
+  const btnGrid8 = document.getElementById('btnStatsGrid8');
+  const btnGrid4 = document.getElementById('btnStatsGrid4');
+  const pingStatsGrid = document.getElementById('pingDeepStatsGrid');
+
+  const applyStatsLayout = (mode) => {
+    if (!pingStatsGrid) return;
+    if (mode === '8') {
+      pingStatsGrid.classList.remove('grid-4x2');
+      pingStatsGrid.classList.add('grid-8x1');
+      if (btnGrid8) btnGrid8.classList.add('active');
+      if (btnGrid4) btnGrid4.classList.remove('active');
+    } else {
+      pingStatsGrid.classList.remove('grid-8x1');
+      pingStatsGrid.classList.add('grid-4x2');
+      if (btnGrid8) btnGrid8.classList.remove('active');
+      if (btnGrid4) btnGrid4.classList.add('active');
+    }
+    localStorage.setItem('netprobe_ping_stats_layout', mode);
+  };
+
+  if (btnGrid8) btnGrid8.addEventListener('click', () => applyStatsLayout('8'));
+  if (btnGrid4) btnGrid4.addEventListener('click', () => applyStatsLayout('4'));
+  const savedStatsLayout = localStorage.getItem('netprobe_ping_stats_layout') || '4';
+  applyStatsLayout(savedStatsLayout);
+
   // Audit & PDF Export Buttons
   const runAuditBtn = document.getElementById('btnRunFullAudit');
   if (runAuditBtn) runAuditBtn.addEventListener('click', runFullAudit);
@@ -1997,19 +2023,33 @@ function updateModalPingView() {
     if (cntEl) cntEl.innerText = `${total} próbek`;
 
     const mosPingEl = document.getElementById('modalMosPing');
+    const mosQualEl = document.getElementById('modalMosQuality');
     if (mosPingEl) {
       if (cachedSummary && cachedSummary.mos_score !== undefined && cachedSummary.mos_score > 0) {
-        mosPingEl.innerText = `${cachedSummary.mos_score.toFixed(1)} / 4.5 (${cachedSummary.mos_quality || ''})`;
-        if (cachedSummary.mos_score >= 4.2) {
-          mosPingEl.style.color = '#34d399';
-        } else if (cachedSummary.mos_score >= 3.8) {
-          mosPingEl.style.color = '#fbbf24';
-        } else {
-          mosPingEl.style.color = '#f87171';
+        mosPingEl.innerText = `${cachedSummary.mos_score.toFixed(1)} / 4.5`;
+        let qualCol = '#34d399';
+        if (cachedSummary.mos_score < 3.8) {
+          qualCol = '#f87171';
+        } else if (cachedSummary.mos_score < 4.2) {
+          qualCol = '#fbbf24';
+        }
+        mosPingEl.style.color = qualCol;
+
+        if (mosQualEl) {
+          let qual = cachedSummary.mos_quality || 'Dobra jakość';
+          if (qual.includes('(')) {
+            qual = qual.substring(0, qual.indexOf('(')).trim();
+          }
+          mosQualEl.innerText = qual;
+          mosQualEl.style.color = qualCol;
         }
       } else {
         mosPingEl.innerText = '-- / 4.5';
         mosPingEl.style.color = '';
+        if (mosQualEl) {
+          mosQualEl.innerText = '--';
+          mosQualEl.style.color = '';
+        }
       }
     }
   }

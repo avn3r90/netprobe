@@ -449,14 +449,25 @@
         <button class="modal-close-btn" data-close="modalPing">✕</button>
       </div>
       <div class="modal-body">
-        <!-- Target Filter Chips -->
-        <div class="filter-chip-bar" id="pingTargetFilterBar">
-          <span class="chip-label">FILTRUJ CEL:</span>
-          <button class="chip-btn active" data-filter="all">Wszystkie cele</button>
-          <button class="chip-btn" data-filter="router">Router domowy</button>
-          <button class="chip-btn" data-filter="nearest">Węzeł ISP</button>
-          <button class="chip-btn" data-filter="dns">Internet (8.8.8.8)</button>
-          <button class="chip-btn" data-filter="custom">Własne cele</button>
+        <!-- Target Filter Chips & Stats Grid Toggle -->
+        <div class="filter-chip-bar" id="pingTargetFilterBar" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.6rem;">
+          <div style="display:flex; align-items:center; gap:0.4rem; flex-wrap:wrap;">
+            <span class="chip-label">FILTRUJ CEL:</span>
+            <button class="chip-btn active" data-filter="all">Wszystkie cele</button>
+            <button class="chip-btn" data-filter="router">Router domowy</button>
+            <button class="chip-btn" data-filter="nearest">Węzeł ISP</button>
+            <button class="chip-btn" data-filter="dns">Internet (8.8.8.8)</button>
+            <button class="chip-btn" data-filter="custom">Własne cele</button>
+          </div>
+          <div class="stats-layout-toggle" style="display:flex; align-items:center; gap:0.35rem;">
+            <span class="chip-label" style="font-size:0.65rem; color:var(--text-muted);">UKŁAD:</span>
+            <button type="button" class="toggle-mode-btn" id="btnStatsGrid8" title="Wyświetl wszystkie 8 kafelków w 1 rzędzie">
+              ▬ 1 RZĄD (8)
+            </button>
+            <button type="button" class="toggle-mode-btn active" id="btnStatsGrid4" title="Wyświetl kafelki w 2 symetrycznych rzędach po 4">
+              ⊞ 2 RZĘDY (4x2)
+            </button>
+          </div>
         </div>
 
         <div class="modal-chart-box" style="height: 380px;">
@@ -464,38 +475,46 @@
         </div>
 
         <!-- Detailed Statistical Metrics Grid -->
-        <div class="deep-stats-grid" id="pingDeepStatsGrid">
+        <div class="deep-stats-grid grid-4x2" id="pingDeepStatsGrid">
           <div class="deep-stat-cell">
-            <span class="d-label">MINIMALNY PING</span>
+            <span class="d-label" title="Minimalne zmierzone opóźnienie w wybranym okresie">MIN. PING</span>
             <span class="d-val mono" id="modalMinPing">-- ms</span>
+            <span class="d-sub mono">Najlepszy czas</span>
           </div>
           <div class="deep-stat-cell">
-            <span class="d-label">MEDIANA (P50)</span>
+            <span class="d-label" title="Mediana opóźnień (percentyl p50) – najbardziej miarodajny wskaźnik">MEDIANA (P50)</span>
             <span class="d-val mono highlight-cyan" id="modalP50Ping">-- ms</span>
+            <span class="d-sub mono">Typowe RTT</span>
           </div>
           <div class="deep-stat-cell">
-            <span class="d-label">ŚREDNI PING (RTT)</span>
+            <span class="d-label" title="Średnia arytmetyczna ze wszystkich pakietów">ŚREDNI PING (RTT)</span>
             <span class="d-val mono" id="modalAvgPing">-- ms</span>
+            <span class="d-sub mono">Średnia próbek</span>
           </div>
           <div class="deep-stat-cell">
-            <span class="d-label">PERCENTYL P95</span>
+            <span class="d-label" title="Percentyl 95 – granica 95% najszybszych pakietów">PERCENTYL P95</span>
             <span class="d-val mono" id="modalP95Ping">-- ms</span>
+            <span class="d-sub mono">Próg SLA 95%</span>
           </div>
           <div class="deep-stat-cell">
-            <span class="d-label">MAKSYMALNY SPIKE (P99)</span>
+            <span class="d-label" title="Maksymalny szczyt opóźnienia (percentyl p99)">MAKS. SPIKE (P99)</span>
             <span class="d-val mono" id="modalMaxPing">-- ms</span>
+            <span class="d-sub mono">Skoki pingu</span>
           </div>
           <div class="deep-stat-cell">
-            <span class="d-label">ŚREDNI JITTER</span>
+            <span class="d-label" title="Wahania opóźnienia w czasie">ŚREDNI JITTER</span>
             <span class="d-val mono" id="modalJitterPing">±-- ms</span>
+            <span class="d-sub mono">Stabilność</span>
           </div>
           <div class="deep-stat-cell">
-            <span class="d-label">ROZRZUT DYMU (P95-MIN)</span>
+            <span class="d-label" title="Rozpiętość chmury dymu SmokePing: różnica p95 - min">ROZRZUT DYMU (P95-MIN)</span>
             <span class="d-val mono" id="modalSmokeSpreadPing">-- ms</span>
+            <span class="d-sub mono">Szerokość dymu</span>
           </div>
           <div class="deep-stat-cell" id="modalMosStatCard">
-            <span class="d-label">JAKOŚĆ TRANSMISJI (MOS)</span>
+            <span class="d-label" title="Wskaźnik Mean Opinion Score (ITU-T G.107) oceniający jakość VoIP/gier">JAKOŚĆ MOS (VOIP)</span>
             <span class="d-val mono" id="modalMosPing">-- / 4.5</span>
+            <span class="d-sub mono" id="modalMosQuality">Obliczanie...</span>
           </div>
         </div>
 
