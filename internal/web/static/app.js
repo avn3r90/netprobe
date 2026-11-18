@@ -821,7 +821,7 @@ function setPingViewMode(mode) {
     if (linesLeg) linesLeg.classList.remove('hidden');
     if (smokeLeg) smokeLeg.classList.add('hidden');
     if (banner) banner.classList.add('hidden');
-    if (subTitle) subTitle.innerText = 'TRYB WIELOLINIOWY // ROUTER, ISP, WAN';
+    if (subTitle) subTitle.innerText = 'MONITORING WIELOPUNKTOWY // ROUTER, ISP, WAN';
   }
 
   renderPingChart();
