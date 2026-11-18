@@ -22,7 +22,7 @@
         <div class="brand-text">
           <div class="brand-title">
             <span>NETPROBE</span>
-            <span class="sys-ver">v0.4.0</span>
+            <span class="sys-ver">v0.5.0</span>
           </div>
           <div class="brand-sub">KONSOLA TELEMETRII I DIAGNOSTYKI SIECIOWEJ</div>
         </div>
@@ -85,9 +85,17 @@
           <button id="runBufferbloatBtn" class="action-btn btn-bufferbloat" title="Wykonaj test opóźnienia pod obciążeniem (Bufferbloat Grade A+..F)">
             <span class="btn-dot pulse-purple"></span> BUFFERBLOAT
           </button>
-          <button id="runSpeedtestBtn" class="action-btn btn-speed" title="Wykonaj natychmiastowy pomiar prędkości pobierania i wysyłania">
-            <span class="btn-dot pulse-blue"></span> TEST PRĘDKOŚCI
-          </button>
+          <div class="speedtest-action-wrap" style="display:inline-flex; align-items:center; gap:0.25rem;">
+            <button id="runSpeedtestBtn" class="action-btn btn-speed" title="Wykonaj natychmiastowy pomiar prędkości pobierania i wysyłania">
+              <span class="btn-dot pulse-blue"></span> TEST PRĘDKOŚCI
+            </button>
+            <select id="quickSpeedtestEngineSelect" class="ops-input mono" style="padding:0.32rem 0.5rem; font-size:0.75rem; height:auto; background:rgba(15,23,42,0.9); border-color:rgba(59,130,246,0.5); color:#93c5fd; border-radius:4px;" title="Wybierz silnik speedtestu">
+              <option value="ookla">Ookla</option>
+              <option value="cloudflare">Cloudflare</option>
+              <option value="fast">Fast.com</option>
+              <option value="all">⚡ Wszystkie</option>
+            </select>
+          </div>
           <button id="runMtrBtn" class="action-btn btn-mtr" title="Wykonaj natychmiastowe badanie trasy przeskok po przeskoku">
             <span class="btn-dot pulse-amber"></span> TRASA MTR
           </button>
@@ -274,10 +282,13 @@
             <div class="panel-head">
               <div class="panel-title-group">
                 <span class="panel-icon">⚡</span>
-                <h3>3. PRZEPUSTOWOŚĆ I KONTRAKT SLA</h3>
+                <div>
+                  <h3>3. PRZEPUSTOWOŚĆ I KONTRAKT SLA</h3>
+                  <span class="panel-sub mono" id="speedEngineActiveBadge">SILNIK: OOKLA / CLOUDFLARE / FAST.COM</span>
+                </div>
               </div>
               <button class="btn-expand" data-modal="modalSpeed" title="Powiększ i zobacz kalkulator pobierania oraz realizację umowy">
-                ⛶ ANALIZA SLA
+                ⛶ ANALIZA SLA & SILNIKI
               </button>
             </div>
             <div class="chart-canvas-box" style="height: 200px;">
@@ -514,6 +525,28 @@
         <button class="modal-close-btn" data-close="modalSpeed">✕</button>
       </div>
       <div class="modal-body">
+        <!-- Multi-Engine Execution & Control Bar -->
+        <div class="speedtest-engine-bar" style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:0.6rem; padding:0.75rem 1rem; background:rgba(15,23,42,0.6); border:1px solid rgba(255,255,255,0.08); border-radius:8px; margin-bottom:1rem;">
+          <div style="display:flex; align-items:center; flex-wrap:wrap; gap:0.5rem;">
+            <span class="mono" style="font-size:0.75rem; color:var(--text-muted); font-weight:700;">URUCHOM SILNIK:</span>
+            <button type="button" class="action-btn btn-speed modal-run-engine-btn" data-engine="ookla" style="padding:0.35rem 0.8rem; font-size:0.75rem;">
+              <span class="btn-dot pulse-blue"></span> OOKLA
+            </button>
+            <button type="button" class="action-btn btn-bufferbloat modal-run-engine-btn" data-engine="cloudflare" style="padding:0.35rem 0.8rem; font-size:0.75rem;">
+              <span class="btn-dot pulse-purple"></span> CLOUDFLARE
+            </button>
+            <button type="button" class="action-btn btn-mtr modal-run-engine-btn" data-engine="fast" style="padding:0.35rem 0.8rem; font-size:0.75rem;">
+              <span class="btn-dot pulse-amber"></span> FAST.COM
+            </button>
+            <button type="button" class="action-btn modal-run-engine-btn" data-engine="all" style="padding:0.35rem 0.8rem; font-size:0.75rem; background:linear-gradient(135deg, #0284c7, #7c3aed); border:none; color:#fff; font-weight:700;">
+              ⚡ PORÓWNAJ WSZYSTKIE 3
+            </button>
+          </div>
+          <div id="modalSpeedRunningIndicator" class="mono hidden" style="font-size:0.75rem; color:#38bdf8;">
+            <span class="pulse-blue" style="display:inline-block; width:8px; height:8px; border-radius:50%; margin-right:4px;"></span> Pomiar w toku...
+          </div>
+        </div>
+
         <!-- Contract vs Reality Cards -->
         <div class="sla-comparison-card">
           <div class="sla-card-left">
@@ -552,6 +585,92 @@
 
         <div class="modal-chart-box" style="height: 250px; margin-top: 1rem;">
           <canvas id="modalSpeedCanvas"></canvas>
+        </div>
+
+        <!-- Multi-Engine Comparison Grid -->
+        <div style="margin-top: 1.25rem;">
+          <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:0.5rem;">
+            <h4 style="font-size:0.8rem; font-weight:700; color:#94a3b8; text-transform:uppercase; letter-spacing:0.5px;">
+              PORÓWNANIE SILNIKÓW // OOKLA vs CLOUDFLARE vs NETFLIX FAST.COM
+            </h4>
+            <span class="mono" style="font-size:0.7rem; color:var(--text-muted);" id="engineCompareTimestamp">Najnowsze próbki</span>
+          </div>
+
+          <div class="engine-compare-grid">
+            <!-- Card Ookla -->
+            <div class="engine-card" id="cardEngineOokla">
+              <div class="engine-card-header">
+                <span class="engine-pill pill-ookla">OOKLA SPEEDTEST</span>
+                <span class="mono" style="font-size:0.68rem; color:#64748b;" id="ooklaTime">--:--</span>
+              </div>
+              <div style="display:flex; justify-content:space-between; align-items:baseline; margin-top:0.3rem;">
+                <div>
+                  <span class="engine-speed-sub mono">POBIERANIE</span>
+                  <div class="engine-speed-val mono" id="ooklaDl">-- Mbps</div>
+                </div>
+                <div style="text-align:right;">
+                  <span class="engine-speed-sub mono">WYSYŁANIE</span>
+                  <div class="engine-speed-val mono" style="font-size:1.05rem; color:#c084fc;" id="ooklaUl">-- Mbps</div>
+                </div>
+              </div>
+              <div style="display:flex; justify-content:space-between; font-size:0.7rem; border-top:1px solid rgba(255,255,255,0.06); padding-top:0.4rem; margin-top:0.3rem;">
+                <span class="mono" style="color:#94a3b8;">Ping: <strong id="ooklaPing" style="color:#38bdf8;">-- ms</strong></span>
+                <span class="mono" style="color:#64748b; font-size:0.65rem;" id="ooklaServer">Serwer: --</span>
+              </div>
+            </div>
+
+            <!-- Card Cloudflare -->
+            <div class="engine-card" id="cardEngineCloudflare">
+              <div class="engine-card-header">
+                <span class="engine-pill pill-cloudflare">CLOUDFLARE EDGE</span>
+                <span class="mono" style="font-size:0.68rem; color:#64748b;" id="cfTime">--:--</span>
+              </div>
+              <div style="display:flex; justify-content:space-between; align-items:baseline; margin-top:0.3rem;">
+                <div>
+                  <span class="engine-speed-sub mono">POBIERANIE</span>
+                  <div class="engine-speed-val mono" id="cfDl">-- Mbps</div>
+                </div>
+                <div style="text-align:right;">
+                  <span class="engine-speed-sub mono">WYSYŁANIE</span>
+                  <div class="engine-speed-val mono" style="font-size:1.05rem; color:#c084fc;" id="cfUl">-- Mbps</div>
+                </div>
+              </div>
+              <div style="display:flex; justify-content:space-between; font-size:0.7rem; border-top:1px solid rgba(255,255,255,0.06); padding-top:0.4rem; margin-top:0.3rem;">
+                <span class="mono" style="color:#94a3b8;">Ping: <strong id="cfPing" style="color:#38bdf8;">-- ms</strong></span>
+                <span class="mono" style="color:#64748b; font-size:0.65rem;" id="cfServer">Węzeł: Anycast CDN</span>
+              </div>
+            </div>
+
+            <!-- Card Fast.com -->
+            <div class="engine-card" id="cardEngineFast">
+              <div class="engine-card-header">
+                <span class="engine-pill pill-fast">NETFLIX FAST.COM</span>
+                <span class="mono" style="font-size:0.68rem; color:#64748b;" id="fastTime">--:--</span>
+              </div>
+              <div style="display:flex; justify-content:space-between; align-items:baseline; margin-top:0.3rem;">
+                <div>
+                  <span class="engine-speed-sub mono">POBIERANIE</span>
+                  <div class="engine-speed-val mono" id="fastDl">-- Mbps</div>
+                </div>
+                <div style="text-align:right;">
+                  <span class="engine-speed-sub mono">WYSYŁANIE</span>
+                  <div class="engine-speed-val mono" style="font-size:1.05rem; color:#c084fc;" id="fastUl">-- Mbps</div>
+                </div>
+              </div>
+              <div style="display:flex; justify-content:space-between; font-size:0.7rem; border-top:1px solid rgba(255,255,255,0.06); padding-top:0.4rem; margin-top:0.3rem;">
+                <span class="mono" style="color:#94a3b8;">Ping: <strong id="fastPing" style="color:#38bdf8;">-- ms</strong></span>
+                <span class="mono" style="color:#64748b; font-size:0.65rem;" id="fastServer">Węzeł: Open Connect</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Peering / Throttling Detection Banner -->
+          <div id="peeringInsightBox" style="margin-top:0.85rem; padding:0.65rem 0.9rem; border-radius:6px; font-size:0.75rem; background:rgba(30,41,59,0.5); border:1px solid rgba(255,255,255,0.07); display:flex; align-items:center; gap:0.6rem;">
+            <span style="font-size:1.2rem;">🔍</span>
+            <div id="peeringInsightText" style="color:#cbd5e1; line-height:1.4;">
+              Wykrywanie różnic peeringowych: Zmierz przepustowość na różnych silnikach, aby sprawdzić czy operator nie priorytetyzuje ruchu do serwerów Ookla kosztem Netflixa lub Cloudflare.
+            </div>
+          </div>
         </div>
       </div>
     </div>
@@ -643,6 +762,18 @@
                 <label for="setNominalUp">Wysyłanie (Upload Mbps):</label>
                 <input type="number" id="setNominalUp" class="ops-input mono" min="1" max="10000" value="50" required>
                 <span class="field-hint">Deklarowana prędkość wysyłania z umowy</span>
+              </div>
+            </div>
+            <div class="form-row-two" style="margin-top: 0.85rem;">
+              <div class="field-box">
+                <label for="setSpeedtestEngine">Domyślny silnik pomiaru prędkości:</label>
+                <select id="setSpeedtestEngine" class="ops-input">
+                  <option value="ookla" selected>Ookla Speedtest (Serwery certyfikowane)</option>
+                  <option value="cloudflare">Cloudflare Edge (speed.cloudflare.com Anycast CDN)</option>
+                  <option value="fast">Netflix Fast.com (Serwery Open Connect CDN)</option>
+                  <option value="all">⚡ Wszystkie (Sekwencyjny test porównawczy 3 silników)</option>
+                </select>
+                <span class="field-hint">Silnik używany przy pomiarach automatycznych i domyślnym przycisku</span>
               </div>
             </div>
             <!-- Live Calculated Transfer Rates -->

@@ -57,6 +57,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /api/summary", s.handleSummary)
 	s.mux.HandleFunc("GET /api/series", s.handleSeries)
 	s.mux.HandleFunc("GET /api/speedtests", s.handleSpeedtests)
+	s.mux.HandleFunc("GET /api/speedtest/engines", s.handleSpeedtestEngines)
 	s.mux.HandleFunc("GET /api/incidents", s.handleIncidents)
 	s.mux.HandleFunc("GET /api/mtr", s.handleMTR)
 	s.mux.HandleFunc("POST /api/speedtest/run", s.handleTriggerSpeedtest)
@@ -120,7 +121,7 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeJSON(w, http.StatusOK, map[string]interface{}{
-		"version":             "0.4.0",
+		"version":             "0.5.0",
 		"status":              status,
 		"active_incident":     activeInc,
 		"geo":                 geoInfo,
@@ -211,16 +212,46 @@ func (s *Server) handleTriggerSpeedtest(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	go func() {
-		_, err := s.engine.TriggerSpeedtest()
-		if err != nil {
-			log.Printf("[WEB] Triggered speedtest error: %v", err)
+	engine := r.URL.Query().Get("engine")
+	if engine == "" && r.Body != nil {
+		var body struct {
+			Engine string `json:"engine"`
 		}
-	}()
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		engine = body.Engine
+	}
+	if engine == "" {
+		engine = s.store.GetSetting("speedtest_default_engine", "ookla")
+	}
+
+	go func(eng string) {
+		_, err := s.engine.TriggerSpeedtest(eng)
+		if err != nil {
+			log.Printf("[WEB] Triggered speedtest (%s) error: %v", eng, err)
+		}
+	}(engine)
+
+	msg := "Speedtest został uruchomiony w tle."
+	if engine == "all" {
+		msg = "Porównawczy test wielosilnikowy (Ookla + Cloudflare + Fast.com) został uruchomiony w tle."
+	} else if engine != "" {
+		msg = fmt.Sprintf("Speedtest (%s) został uruchomiony w tle.", engine)
+	}
 
 	writeJSON(w, http.StatusAccepted, map[string]string{
-		"message": "Speedtest został uruchomiony w tle.",
+		"message": msg,
+		"engine":  engine,
 	})
+}
+
+func (s *Server) handleSpeedtestEngines(w http.ResponseWriter, r *http.Request) {
+	engines := []map[string]string{
+		{"id": "ookla", "name": "Ookla Speedtest", "desc": "Oficjalna sieć serwerów Ookla (domyślny dostawca pomiarów)"},
+		{"id": "cloudflare", "name": "Cloudflare Edge", "desc": "Globalna sieć brzegowa Anycast CDN (speed.cloudflare.com)"},
+		{"id": "fast", "name": "Netflix Fast.com", "desc": "Serwery streamingowe Netflix Open Connect CDN (OCA)"},
+		{"id": "all", "name": "Wszystkie silniki", "desc": "Sekwencyjny test porównawczy (Ookla + Cloudflare + Fast.com)"},
+	}
+	writeJSON(w, http.StatusOK, engines)
 }
 
 func (s *Server) handleTriggerMTR(w http.ResponseWriter, r *http.Request) {
@@ -625,7 +656,7 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, statusCode, map[string]interface{}{
 		"status":         statusStr,
 		"database":       dbStatus,
-		"version":        "0.4.0",
+		"version":        "0.5.0",
 		"uptime_seconds": uptimeSec,
 		"timestamp":      time.Now().Format(time.RFC3339),
 	})

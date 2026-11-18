@@ -92,8 +92,27 @@ func (e *Engine) Stop() {
 	log.Println("[ENGINE] Network monitoring engine stopped.")
 }
 
-func (e *Engine) TriggerSpeedtest() (*db.SpeedtestSample, error) {
-	sample, err := e.speedTest.Run("")
+func (e *Engine) TriggerSpeedtest(engine string) (*db.SpeedtestSample, error) {
+	if engine == "" {
+		engine = e.store.GetSetting("speedtest_default_engine", "ookla")
+	}
+
+	if engine == "all" {
+		samples, err := e.speedTest.RunAll()
+		if err != nil {
+			return nil, err
+		}
+		for _, s := range samples {
+			_ = e.store.SaveSpeedtestSample(*s)
+			e.evaluateSpeedSLA(s)
+		}
+		if len(samples) > 0 {
+			return samples[0], nil
+		}
+		return nil, fmt.Errorf("no speedtest results")
+	}
+
+	sample, err := e.speedTest.Run(engine, "")
 	if err != nil {
 		return nil, err
 	}
@@ -105,6 +124,32 @@ func (e *Engine) TriggerSpeedtest() (*db.SpeedtestSample, error) {
 	e.evaluateSpeedSLA(sample)
 
 	return sample, nil
+}
+
+func (e *Engine) TriggerSpeedtestMulti(engine string) ([]*db.SpeedtestSample, error) {
+	if engine == "" {
+		engine = e.store.GetSetting("speedtest_default_engine", "ookla")
+	}
+
+	if engine == "all" {
+		samples, err := e.speedTest.RunAll()
+		if err != nil {
+			return nil, err
+		}
+		for _, s := range samples {
+			_ = e.store.SaveSpeedtestSample(*s)
+			e.evaluateSpeedSLA(s)
+		}
+		return samples, nil
+	}
+
+	sample, err := e.speedTest.Run(engine, "")
+	if err != nil {
+		return nil, err
+	}
+	_ = e.store.SaveSpeedtestSample(*sample)
+	e.evaluateSpeedSLA(sample)
+	return []*db.SpeedtestSample{sample}, nil
 }
 
 func (e *Engine) evaluateSpeedSLA(sample *db.SpeedtestSample) {
@@ -668,7 +713,8 @@ func (e *Engine) runSpeedtestLoop() {
 		case <-e.ctx.Done():
 			return
 		case <-ticker.C:
-			_, err := e.TriggerSpeedtest()
+			defEngine := e.store.GetSetting("speedtest_default_engine", "ookla")
+			_, err := e.TriggerSpeedtest(defEngine)
 			if err != nil {
 				log.Printf("[ENGINE] Scheduled speedtest error: %v", err)
 			}
@@ -917,7 +963,11 @@ func (e *Engine) RunFullAuditCycle(reason string) (*db.AuditRun, error) {
 		progressPct := 35 + (iter-1)*12
 		updateProgress(3, progressPct, fmt.Sprintf("Krok 3/5: Pomiar przepustowości Speedtest (Próba %d/3: Download & Upload)...", iter))
 
-		speedSample, err := e.speedTest.Run("")
+		auditEngine := e.store.GetSetting("speedtest_default_engine", "ookla")
+		if auditEngine == "all" {
+			auditEngine = "ookla"
+		}
+		speedSample, err := e.speedTest.Run(auditEngine, "")
 		if err == nil && speedSample != nil {
 			_ = e.store.SaveSpeedtestSample(*speedSample)
 			totalDl += speedSample.DownloadMbps

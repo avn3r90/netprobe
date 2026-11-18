@@ -1,12 +1,28 @@
-# ⚡ NetProbe v0.4.0 - Konsola Telemetrii i Diagnostyki Sieciowej
+# ⚡ NetProbe v0.5.0 - Konsola Telemetrii i Diagnostyki Sieciowej
 
-Zaawansowane narzędzie w **Go (Golang)** do ciągłego próbkowania sieci, monitorowania opóźnień (Ping), stabilności (Jitter, Packet Loss), przepustowości (Speedtest SLA), diagnostyki przeskoków (**MTR / Traceroute**) oraz dostępności usług (DNS, HTTP).
+Zaawansowane narzędzie w **Go (Golang)** do ciągłego próbkowania sieci, monitorowania opóźnień (Ping), stabilności (Jitter, Packet Loss), wielosilnikowej przepustowości (Speedtest Ookla vs Cloudflare vs Netflix Fast.com), diagnostyki przeskoków (**MTR / Traceroute**) oraz dostępności usług (DNS, HTTP).
 
 Zaprojektowane w stylistyce konsoli operacyjnej z interaktywną topologią sieci w czasie rzeczywistym, kalkulatorem transferów SLA, pełnoekranową analizą zakładek i bazą **SQLite** (retencja 14 dni).
 
 ---
 
-## 🌟 Nowe możliwości w v0.4.0
+## 🌟 Nowe możliwości w v0.5.0
+
+1. **Wielosilnikowy Speedtest (Multi-Engine Speedtest):**
+   - Zintegrowana obsługa trzech wiodących silników pomiarowych bez dodatkowych narzędzi zewnętrznych:
+     - **Ookla Speedtest:** Tradycyjna, certyfikowana sieć serwerów Speedtest.net,
+     - **Cloudflare Edge:** Globalna sieć Anycast CDN (`speed.cloudflare.com`) mierząca faktyczną przepustowość do chmury,
+     - **Netflix Fast.com:** Bezpośrednie strumienie do serwerów Open Connect Appliance (OCA CDN) mierzące wydajność infrastruktury streamingowej w Polsce.
+   - Tryb porównawczy **⚡ Porównaj wszystkie 3** wykonujący sekwencyjny test na wszystkich silnikach.
+2. **Automatyczna detekcja throttlingu i dyskryminacji peeringowej ISP:**
+   - Wykrywanie sytuacji, w których operator ISP sztucznie optymalizuje lub faworyzuje ruch do dedykowanych serwerów Ookla, podczas gdy ruch do Netflixa lub chmury Cloudflare jest dławiony.
+3. **Konfigurowalny domyślny silnik pomiarowy:**
+   - Możliwość zdefiniowania preferowanego silnika w Ustawieniach (`speedtest_default_engine`) dla automatycznych audytów i pomiarów w tle.
+   - Szybki selektor silnika w pasku akcji topologii.
+
+---
+
+## 🌟 Poprzednie nowości (v0.4)
 
 1. **Perfekcyjna czytelność i układ tabel w raportach PDF:**
    - Wyeliminowano nachodzenie na siebie tekstu i komórek w tabelach ewidencji incydentów w raportach PDF (Zgłoszenie Reklamacyjne / Historia 14 dni oraz Rejestr Zdarzeń).
@@ -16,8 +32,6 @@ Zaprojektowane w stylistyce konsoli operacyjnej z interaktywną topologią sieci
    - Konfigurowalny w minutach próg awarii trwałej w Ustawieniach (domyślnie 1 min).
    - Rozróżnienie awarii ciągłych (`OUTAGE`, `PACKET_LOSS`, `HIGH_LATENCY`) ze statusem `TRWA TERAZ` / `ROZWIĄZANA` od punktowych próbkowania wydajnościowego (`SPEED_DEGRADATION`) ze statusem `ODNOTOWANO` i czasem trwania `Pomiar punktowy`.
    - Automatyczne domykanie osieroconych zdarzeń po restarcie systemu (`CloseStaleActiveIncidents`).
-3. **Ujednolicenie oznaczeń wersji:**
-   - Uproszczenie oznaczenia wersji do czystego `v0.4.0`.
 
 ---
 

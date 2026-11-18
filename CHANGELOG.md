@@ -1,0 +1,63 @@
+# Changelog
+
+Wszystkie istotne zmiany w projekcie NetProbe są dokumentowane w tym pliku.
+Format bazuje na [Keep a Changelog](https://keepachangelog.com/pl/1.0.0/), a wersjonowanie na [Semantic Versioning](https://semver.org/).
+
+## [0.5.0] - 2026-11-18
+
+### Dodano
+- **Wielosilnikowy Speedtest (Multi-Engine Throughput Testing):**
+  - Obsługa trzech niezależnych silników pomiaru przepustowości:
+    - **Ookla Speedtest** (oficjalna sieć serwerów Speedtest.net),
+    - **Cloudflare Edge** (globalna sieć brzegowa Anycast CDN `speed.cloudflare.com`),
+    - **Netflix Fast.com** (serwery Open Connect Appliance / OCA CDN).
+  - Tryb porównawczy **⚡ Porównaj wszystkie 3** wykonujący sekwencyjny pomiar przepustowości i opóźnień na każdym z dostawców.
+- **Detekcja throttlingu i dyskryminacji peeringowej ISP:**
+  - Automatyczna analiza rozbieżności przepustowości pomiędzy oficjalnymi serwerami pomiarowymi (Ookla) a rzeczywistymi sieciami dostarczania treści wideo (Netflix CDN) i chmury (Cloudflare).
+  - Wykrywanie sztucznego priorytetyzowania ruchu speedtestowego przez operatora kosztem realnych usług.
+- **Konfiguracja domyślnego silnika pomiarowego:**
+  - Nowa opcja w Ustawieniach (`speedtest_default_engine`) określająca dostawcę dla cyklicznych audytów i testów w tle.
+  - Szybki selektor silnika w pasku akcji oraz w widoku analizy SLA.
+
+## [0.4.0] - 2026-11-16
+
+### Dodano
+- **Kwalifikacja awarii trwałej i naruszeń SLA (Metodyka UKE & ITIL):**
+  - Konfigurowalny w minutach próg awarii trwałej w Ustawieniach (domyślnie 1 min).
+  - Rozróżnienie awarii ciągłych (`OUTAGE`, `PACKET_LOSS`, `HIGH_LATENCY`) ze statusem `TRWA TERAZ` / `ROZWIĄZANA` od punktowych próbkowania wydajnościowego (`SPEED_DEGRADATION`) ze statusem `ODNOTOWANO`.
+  - Mechanizm automatycznego domykania osieroconych zdarzeń po restarcie (`CloseStaleActiveIncidents`).
+- **Przebudowany generator raportów PDF:**
+  - Precyzyjny 7-kolumnowy układ tabeli rejestru incydentów z eliminacją nachodzenia tekstu i komórek.
+  - Zabezpieczenie szerokości kolumn i wycieków obramowań.
+
+## [0.3.0] - 2026-11-15
+
+### Dodano
+- **Eksport Rejestru Zdarzeń i Dziennika Awarii do formatu PDF:**
+  - Generowanie wielostronicowych dokumentów PDF z ewidencją przerw w dostępie do Internetu i degradacji SLA.
+  - Zestawienie metryk dowodowych dla celów reklamacyjnych (art. 104 Prawa Telekomunikacyjnego).
+- **Aktualizacja węzłów referencyjnych:**
+  - Wycofanie adresu `1.1.1.1` ze stałych celów testowych na rzecz `8.8.8.8` (Google) i `9.9.9.9` (Quad9).
+- **Konteneryzacja:**
+  - Migracja obrazów bazowych Alpine do wersji latest z automatycznym `apk upgrade`.
+
+## [0.2.0] - 2026-11-13
+
+### Dodano
+- **Wskaźniki telemetryczne KPI w czasie rzeczywistym:**
+  - Klasyfikacja stanu łącza w oparciu o 3 stany zdrowia (zielony, żółty, czerwony) dla opóźnienia, jittera, utraty pakietów, przepustowości SLA, DNS, MOS i Bufferbloat.
+  - Interaktywne kafelki otwierające dedykowane panele analityczne.
+- **Wzmożone nocne próbkowanie jakości (Off-peak):**
+  - Konfigurowalne gęstsze próbkowanie w godzinach nocnych na bezczynnej sieci domowej.
+- **Certyfikowany Audyt Pełny (3x per moduł):**
+  - Trzykrotne powtórzenie każdej serii pomiarowej z uśrednieniem wyników dla wykluczenia zakłóceń chwilowych.
+
+## [0.1.0] - 2026-11-12
+
+### Dodano
+- **Pierwsze wydanie NetProbe:**
+  - Ciągły monitoring opóźnienia (Ping ICMP), stabilności (Jitter, Packet Loss) i dostępności DNS/HTTP.
+  - Diagnostyka przeskoków hop-by-hop Traceroute (MTR).
+  - Pomiar obciążenia bufora routera (Bufferbloat Grade A+..F).
+  - Szacowanie jakości połączeń głosowych VoIP (wskaźnik ITU-T MOS).
+  - Baza danych SQLite z automatyczną retencją 14 dni.

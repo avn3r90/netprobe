@@ -1,4 +1,4 @@
-// NetProbe Cyber-Telemetry Engine v0.4.0
+// NetProbe Cyber-Telemetry Engine v0.5.0
 let currentRange = '24h';
 let pingChart = null;
 let lossChart = null;
@@ -10,6 +10,7 @@ let modalSpeedChart = null;
 let cachedSeriesPoints = [];
 let cachedSummary = null;
 let cachedSettings = null;
+let cachedSpeedtests = [];
 let activeModalFilter = 'all';
 let currentIncidentClass = 'all';
 let isSpeedtestRunning = false;
@@ -47,7 +48,18 @@ function setupEventListeners() {
   });
 
   // Action Buttons
-  document.getElementById('runSpeedtestBtn').addEventListener('click', runSpeedtest);
+  document.getElementById('runSpeedtestBtn').addEventListener('click', () => {
+    const sel = document.getElementById('quickSpeedtestEngineSelect');
+    const engine = sel ? sel.value : 'ookla';
+    runSpeedtest(engine);
+  });
+
+  document.querySelectorAll('.modal-run-engine-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const eng = btn.getAttribute('data-engine') || 'ookla';
+      runSpeedtest(eng);
+    });
+  });
   document.getElementById('runMtrBtn').addEventListener('click', () => {
     const sel = document.getElementById('mtrTargetSelect');
     runMTR(sel ? sel.value : '');
@@ -441,12 +453,22 @@ async function fetchStatus() {
 
     isSpeedtestRunning = data.speedtest_running;
     const stBtn = document.getElementById('runSpeedtestBtn');
+    const modalIndicator = document.getElementById('modalSpeedRunningIndicator');
+    const modalBtns = document.querySelectorAll('.modal-run-engine-btn');
     if (isSpeedtestRunning) {
-      stBtn.disabled = true;
-      stBtn.innerHTML = '<span class="btn-dot pulse-blue"></span> TEST W TOKU...';
+      if (stBtn) {
+        stBtn.disabled = true;
+        stBtn.innerHTML = '<span class="btn-dot pulse-blue"></span> TEST W TOKU...';
+      }
+      if (modalIndicator) modalIndicator.classList.remove('hidden');
+      modalBtns.forEach(b => { b.disabled = true; });
     } else {
-      stBtn.disabled = false;
-      stBtn.innerHTML = '<span class="btn-dot pulse-blue"></span> TEST PRĘDKOŚCI';
+      if (stBtn) {
+        stBtn.disabled = false;
+        stBtn.innerHTML = '<span class="btn-dot pulse-blue"></span> TEST PRĘDKOŚCI';
+      }
+      if (modalIndicator) modalIndicator.classList.add('hidden');
+      modalBtns.forEach(b => { b.disabled = false; });
     }
 
     // Bufferbloat button status sync
@@ -536,6 +558,9 @@ async function fetchSummary() {
     if (data.latest_speedtest) {
       const st = data.latest_speedtest;
       document.getElementById('kpiSpeed').innerText = `↓${st.download_mbps.toFixed(0)} / ↑${st.upload_mbps.toFixed(0)} Mbps`;
+      const provUpper = (st.provider || 'ookla').toUpperCase();
+      const badge = document.getElementById('speedEngineActiveBadge');
+      if (badge) badge.innerText = `OSTATNI POMIAR: ${provUpper} (↓${st.download_mbps.toFixed(1)} / ↑${st.upload_mbps.toFixed(1)} Mbps)`;
     } else {
       document.getElementById('kpiSpeed').innerText = `↓-- / ↑--`;
     }
@@ -738,16 +763,21 @@ async function fetchSpeedtests() {
   try {
     const res = await fetch(`/api/speedtests?range=${currentRange}`);
     const tests = await res.json();
+    cachedSpeedtests = tests || [];
 
     if (!tests || tests.length === 0) {
       speedChart.data.labels = [];
       speedChart.data.datasets[0].data = [];
       speedChart.data.datasets[1].data = [];
       speedChart.update();
+      renderSpeedtestEngineComparison([]);
       return;
     }
 
-    const labels = tests.map(t => formatTime(t.timestamp));
+    const labels = tests.map(t => {
+      const p = (t.provider || 'ookla').substring(0, 2).toUpperCase();
+      return `${formatTime(t.timestamp)} [${p}]`;
+    });
     const dl = tests.map(t => t.download_mbps);
     const ul = tests.map(t => t.upload_mbps);
 
@@ -755,8 +785,110 @@ async function fetchSpeedtests() {
     speedChart.data.datasets[0].data = dl;
     speedChart.data.datasets[1].data = ul;
     speedChart.update();
+
+    renderSpeedtestEngineComparison(cachedSpeedtests);
   } catch (err) {
     console.error('Fetch speedtests error:', err);
+  }
+}
+
+function renderSpeedtestEngineComparison(tests) {
+  if (!tests) tests = [];
+
+  let latestOokla = null;
+  let latestCf = null;
+  let latestFast = null;
+
+  for (let i = tests.length - 1; i >= 0; i--) {
+    const t = tests[i];
+    const prov = (t.provider || 'ookla').toLowerCase();
+    if (!latestOokla && prov === 'ookla') latestOokla = t;
+    if (!latestCf && prov === 'cloudflare') latestCf = t;
+    if (!latestFast && (prov === 'fast' || prov === 'netflix' || prov === 'fastcom')) latestFast = t;
+  }
+
+  // Update Ookla Card
+  const ooklaTimeEl = document.getElementById('ooklaTime');
+  if (ooklaTimeEl) {
+    if (latestOokla) {
+      ooklaTimeEl.innerText = formatTime(latestOokla.timestamp);
+      document.getElementById('ooklaDl').innerText = `${latestOokla.download_mbps.toFixed(1)} Mbps`;
+      document.getElementById('ooklaUl').innerText = `${latestOokla.upload_mbps.toFixed(1)} Mbps`;
+      document.getElementById('ooklaPing').innerText = `${latestOokla.latency_ms.toFixed(1)} ms`;
+      document.getElementById('ooklaServer').innerText = latestOokla.server_sponsor || latestOokla.server_name || 'Serwer Ookla';
+    } else {
+      ooklaTimeEl.innerText = 'brak danych';
+      document.getElementById('ooklaDl').innerText = '-- Mbps';
+      document.getElementById('ooklaUl').innerText = '-- Mbps';
+      document.getElementById('ooklaPing').innerText = '-- ms';
+      document.getElementById('ooklaServer').innerText = 'Wybierz Ookla';
+    }
+  }
+
+  // Update Cloudflare Card
+  const cfTimeEl = document.getElementById('cfTime');
+  if (cfTimeEl) {
+    if (latestCf) {
+      cfTimeEl.innerText = formatTime(latestCf.timestamp);
+      document.getElementById('cfDl').innerText = `${latestCf.download_mbps.toFixed(1)} Mbps`;
+      document.getElementById('cfUl').innerText = `${latestCf.upload_mbps.toFixed(1)} Mbps`;
+      document.getElementById('cfPing').innerText = `${latestCf.latency_ms.toFixed(1)} ms`;
+      document.getElementById('cfServer').innerText = latestCf.server_name || 'Anycast CDN';
+    } else {
+      cfTimeEl.innerText = 'brak danych';
+      document.getElementById('cfDl').innerText = '-- Mbps';
+      document.getElementById('cfUl').innerText = '-- Mbps';
+      document.getElementById('cfPing').innerText = '-- ms';
+      document.getElementById('cfServer').innerText = 'Wybierz Cloudflare';
+    }
+  }
+
+  // Update Fast.com Card
+  const fastTimeEl = document.getElementById('fastTime');
+  if (fastTimeEl) {
+    if (latestFast) {
+      fastTimeEl.innerText = formatTime(latestFast.timestamp);
+      document.getElementById('fastDl').innerText = `${latestFast.download_mbps.toFixed(1)} Mbps`;
+      document.getElementById('fastUl').innerText = `${latestFast.upload_mbps.toFixed(1)} Mbps`;
+      document.getElementById('fastPing').innerText = `${latestFast.latency_ms.toFixed(1)} ms`;
+      document.getElementById('fastServer').innerText = latestFast.server_name || 'Open Connect CDN';
+    } else {
+      fastTimeEl.innerText = 'brak danych';
+      document.getElementById('fastDl').innerText = '-- Mbps';
+      document.getElementById('fastUl').innerText = '-- Mbps';
+      document.getElementById('fastPing').innerText = '-- ms';
+      document.getElementById('fastServer').innerText = 'Wybierz Fast.com';
+    }
+  }
+
+  // Peering Insight Analysis
+  const insightBox = document.getElementById('peeringInsightBox');
+  const insightText = document.getElementById('peeringInsightText');
+  if (insightText && insightBox) {
+    if (latestOokla && (latestFast || latestCf)) {
+      let notices = [];
+      if (latestFast && latestFast.download_mbps < latestOokla.download_mbps * 0.6) {
+        const dropPct = (((latestOokla.download_mbps - latestFast.download_mbps) / latestOokla.download_mbps) * 100).toFixed(0);
+        notices.push(`⚠️ <strong>Podejrzenie throttlingu strumieniowania:</strong> Netflix Fast.com (${latestFast.download_mbps.toFixed(1)} Mbps) osiąga o ${dropPct}% niższą prędkość niż Ookla (${latestOokla.download_mbps.toFixed(1)} Mbps). Może to wskazywać na sztuczne ograniczanie pasma wideo lub zapchany punkt wymiany ruchu (IXP) Twojego operatora.`);
+      }
+      if (latestCf && latestCf.download_mbps < latestOokla.download_mbps * 0.6) {
+        const dropPct = (((latestOokla.download_mbps - latestCf.download_mbps) / latestOokla.download_mbps) * 100).toFixed(0);
+        notices.push(`⚠️ <strong>Wąskie gardło na węźle Anycast:</strong> Cloudflare Edge (${latestCf.download_mbps.toFixed(1)} Mbps) wykazuje transfer o ${dropPct}% niższy niż oficjalny Speedtest. Oznacza to gorszą wydajność na globalnych stronach WWW i chmurze.`);
+      }
+      if (notices.length > 0) {
+        insightText.innerHTML = notices.join('<br>');
+        insightBox.style.background = 'rgba(245, 158, 11, 0.12)';
+        insightBox.style.borderColor = 'rgba(245, 158, 11, 0.35)';
+      } else {
+        insightText.innerHTML = `✅ <strong>Spójny peering i brak throttlingu:</strong> Wyniki pomiędzy serwerami pomiarowymi Ookla a sieciami CDN (Cloudflare Edge i Netflix Open Connect) są zbliżone. Operator ISP nie faworyzuje ruchu testowego kosztem rzeczywistych usług.`;
+        insightBox.style.background = 'rgba(16, 185, 129, 0.12)';
+        insightBox.style.borderColor = 'rgba(16, 185, 129, 0.35)';
+      }
+    } else {
+      insightText.innerHTML = 'ℹ️ Wykonaj testy na wszystkich 3 silnikach (lub użyj <strong>⚡ PORÓWNAJ WSZYSTKIE 3</strong>), aby aktywować automatyczną detekcję throttlingu ISP i analizę punktów styku sieci.';
+      insightBox.style.background = 'rgba(30, 41, 59, 0.5)';
+      insightBox.style.borderColor = 'rgba(255, 255, 255, 0.07)';
+    }
   }
 }
 
@@ -1344,6 +1476,9 @@ function openSettingsModal(isFirstRun = false) {
     const autoMtr = document.getElementById('setAutoMtrMode');
     if (autoMtr) autoMtr.value = s.auto_mtr_mode || 'failed';
 
+    const speedEngine = document.getElementById('setSpeedtestEngine');
+    if (speedEngine) speedEngine.value = s.speedtest_default_engine || 'ookla';
+
     updateCalcLivePreview();
   }
   openModal('modalSettings');
@@ -1372,6 +1507,7 @@ async function saveSettings(e) {
     ping_threshold_ms: document.getElementById('setPingThreshold').value,
     packet_loss_threshold_percent: document.getElementById('setLossThreshold').value,
     speed_threshold_percent: document.getElementById('setSpeedThreshold').value,
+    speedtest_default_engine: (document.getElementById('setSpeedtestEngine') ? document.getElementById('setSpeedtestEngine').value : 'ookla') || 'ookla',
     outage_threshold_min: (document.getElementById('setOutageThresholdMin') ? document.getElementById('setOutageThresholdMin').value : '1') || '1',
     mtr_default_target: (document.getElementById('setMtrTarget') ? document.getElementById('setMtrTarget').value.trim() : '8.8.8.8') || '8.8.8.8',
     auto_mtr_mode: (document.getElementById('setAutoMtrMode') ? document.getElementById('setAutoMtrMode').value : 'failed') || 'failed',
@@ -1598,13 +1734,26 @@ function initOrUpdateModalSpeed() {
 // -------------------------------------------------------------------
 // Actions & Handlers
 // -------------------------------------------------------------------
-async function runSpeedtest() {
+async function runSpeedtest(engine) {
+  if (!engine || typeof engine !== 'string') {
+    const sel = document.getElementById('quickSpeedtestEngineSelect');
+    engine = sel ? sel.value : 'ookla';
+  }
+
   try {
     const btn = document.getElementById('runSpeedtestBtn');
-    btn.disabled = true;
-    btn.innerHTML = '<span class="btn-dot pulse-blue"></span> TEST W TOKU...';
+    if (btn) {
+      btn.disabled = true;
+      btn.innerHTML = '<span class="btn-dot pulse-blue"></span> TEST W TOKU...';
+    }
 
-    const res = await fetch('/api/speedtest/run', { method: 'POST' });
+    const modalIndicator = document.getElementById('modalSpeedRunningIndicator');
+    if (modalIndicator) modalIndicator.classList.remove('hidden');
+
+    const modalBtns = document.querySelectorAll('.modal-run-engine-btn');
+    modalBtns.forEach(b => { b.disabled = true; });
+
+    const res = await fetch(`/api/speedtest/run?engine=${encodeURIComponent(engine)}`, { method: 'POST' });
     if (!res.ok) {
       const err = await res.json();
       alert(err.error || 'Błąd uruchamiania Speedtest');
