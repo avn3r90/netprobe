@@ -1,4 +1,4 @@
-// NetProbe Cyber-Telemetry Engine v0.5.0
+// NetProbe Cyber-Telemetry Engine v0.6.0
 let currentRange = '24h';
 let pingChart = null;
 let lossChart = null;
@@ -23,6 +23,8 @@ let cachedDNSStats = [];
 let expandedMtrRuns = new Set();
 let cachedIncidents = [];
 let evtSearchQuery = '';
+let pingChartMode = 'lines'; // 'lines' or 'smoke'
+let smokePingTarget = 'dns'; // 'dns', 'nearest', 'router', 'custom'
 
 document.addEventListener('DOMContentLoaded', () => {
   initCharts();
@@ -45,6 +47,19 @@ function setupEventListeners() {
       currentRange = pill.dataset.range;
       refreshAll();
     });
+  });
+
+  // SmokePing Mode Switch & Target Selector
+  const modeLinesBtn = document.getElementById('pingModeLinesBtn');
+  if (modeLinesBtn) modeLinesBtn.addEventListener('click', () => setPingViewMode('lines'));
+
+  const modeSmokeBtn = document.getElementById('pingModeSmokeBtn');
+  if (modeSmokeBtn) modeSmokeBtn.addEventListener('click', () => setPingViewMode('smoke'));
+
+  const smokeTargetSel = document.getElementById('smokeTargetSelect');
+  if (smokeTargetSel) smokeTargetSel.addEventListener('change', (e) => {
+    smokePingTarget = e.target.value;
+    renderPingChart();
   });
 
   // Action Buttons
@@ -743,18 +758,190 @@ async function fetchSeries() {
       lossData.push(e.loss);
     });
 
-    pingChart.data.labels = labels;
-    pingChart.data.datasets[0].data = routerData;
-    pingChart.data.datasets[1].data = nearestData;
-    pingChart.data.datasets[2].data = dnsData;
-    pingChart.data.datasets[3].data = customData;
-    pingChart.update();
-
     lossChart.data.labels = labels;
     lossChart.data.datasets[0].data = lossData;
     lossChart.update();
+
+    renderPingChart();
   } catch (err) {
     console.error('Fetch series error:', err);
+  }
+}
+
+function setPingViewMode(mode) {
+  pingChartMode = mode;
+  const linesBtn = document.getElementById('pingModeLinesBtn');
+  const smokeBtn = document.getElementById('pingModeSmokeBtn');
+  const targetSel = document.getElementById('smokeTargetSelect');
+  const linesLeg = document.getElementById('pingLinesLegend');
+  const smokeLeg = document.getElementById('pingSmokeLegend');
+  const banner = document.getElementById('smokeModeInfoBanner');
+  const subTitle = document.getElementById('pingPanelModeSubtitle');
+
+  if (mode === 'smoke') {
+    if (linesBtn) linesBtn.classList.remove('active');
+    if (smokeBtn) smokeBtn.classList.add('active');
+    if (targetSel) targetSel.classList.remove('hidden');
+    if (linesLeg) linesLeg.classList.add('hidden');
+    if (smokeLeg) smokeLeg.classList.remove('hidden');
+    if (banner) banner.classList.remove('hidden');
+    if (subTitle) subTitle.innerText = 'TRYB SMOKEPING // MEDIANA P50 & CHMURA DYMU JITTERA';
+  } else {
+    if (linesBtn) linesBtn.classList.add('active');
+    if (smokeBtn) smokeBtn.classList.remove('active');
+    if (targetSel) targetSel.classList.add('hidden');
+    if (linesLeg) linesLeg.classList.remove('hidden');
+    if (smokeLeg) smokeLeg.classList.add('hidden');
+    if (banner) banner.classList.add('hidden');
+    if (subTitle) subTitle.innerText = 'TRYB WIELOLINIOWY // ROUTER, ISP, WAN';
+  }
+
+  renderPingChart();
+}
+
+function renderPingChart() {
+  if (!pingChart || !cachedSeriesPoints || cachedSeriesPoints.length === 0) return;
+  const points = cachedSeriesPoints;
+
+  if (pingChartMode === 'smoke') {
+    const targetMap = new Map();
+    points.forEach(p => {
+      let match = false;
+      if (smokePingTarget === 'dns' && (p.target === '8.8.8.8' || p.target_type === 'dns')) match = true;
+      else if (smokePingTarget === 'nearest' && p.target_type === 'nearest') match = true;
+      else if (smokePingTarget === 'router' && p.target_type === 'router') match = true;
+      else if (smokePingTarget === 'custom' && p.target_type === 'custom') match = true;
+
+      if (!match) return;
+      const t = formatTime(p.time);
+      targetMap.set(t, {
+        min: p.rtt_min > 0 ? p.rtt_min : (p.avg_rtt * 0.9),
+        avg: p.avg_rtt,
+        max: p.rtt_max > 0 ? p.rtt_max : (p.avg_rtt * 1.1),
+        p50: p.rtt_p50 > 0 ? p.rtt_p50 : p.avg_rtt,
+        p95: p.rtt_p95 > 0 ? p.rtt_p95 : (p.rtt_max > 0 ? p.rtt_max : p.avg_rtt),
+        jitter: p.jitter,
+        loss: p.packet_loss
+      });
+    });
+
+    const labels = Array.from(targetMap.keys());
+    const minData = [];
+    const avgData = [];
+    const p50Data = [];
+    const p95Data = [];
+    const maxData = [];
+
+    labels.forEach(t => {
+      const e = targetMap.get(t);
+      minData.push(e.min);
+      avgData.push(e.avg);
+      p50Data.push(e.p50);
+      p95Data.push(e.p95);
+      maxData.push(e.max);
+    });
+
+    const targetNames = {
+      dns: 'Internet (8.8.8.8)',
+      nearest: 'Węzeł ISP',
+      router: 'Router domowy',
+      custom: 'Własny cel'
+    };
+    const actLbl = document.getElementById('smokeActiveTargetLabel');
+    if (actLbl) actLbl.innerText = `CEL: ${targetNames[smokePingTarget] || smokePingTarget.toUpperCase()}`;
+
+    pingChart.data.labels = labels;
+    pingChart.data.datasets = [
+      {
+        label: 'Rozrzut P95 (Dym)',
+        data: p95Data,
+        fill: '+1',
+        backgroundColor: 'rgba(56, 189, 248, 0.16)',
+        borderColor: 'rgba(56, 189, 248, 0.45)',
+        borderWidth: 1,
+        pointRadius: 0,
+        spanGaps: true
+      },
+      {
+        label: 'Rozrzut Min (Podstawa)',
+        data: minData,
+        fill: false,
+        borderColor: 'rgba(56, 189, 248, 0.45)',
+        borderWidth: 1,
+        pointRadius: 0,
+        spanGaps: true
+      },
+      {
+        label: 'Mediana (P50)',
+        data: p50Data,
+        fill: false,
+        borderColor: '#38bdf8',
+        backgroundColor: '#38bdf8',
+        borderWidth: 2.5,
+        pointRadius: 0,
+        pointHitRadius: 6,
+        spanGaps: true
+      },
+      {
+        label: 'Średnia (Avg RTT)',
+        data: avgData,
+        fill: false,
+        borderColor: '#fbbf24',
+        borderWidth: 1.5,
+        borderDash: [3, 3],
+        pointRadius: 0,
+        spanGaps: true
+      },
+      {
+        label: 'Piki Max (Spikes)',
+        data: maxData,
+        fill: false,
+        borderColor: 'rgba(239, 68, 68, 0.45)',
+        borderWidth: 1,
+        borderDash: [2, 2],
+        pointRadius: 0,
+        spanGaps: true
+      }
+    ];
+    pingChart.update();
+  } else {
+    // Multi-line mode
+    const timeMap = new Map();
+    points.forEach(p => {
+      const t = formatTime(p.time);
+      if (!timeMap.has(t)) {
+        timeMap.set(t, { router: null, nearest: null, dns: null, custom: null });
+      }
+      const entry = timeMap.get(t);
+      if (p.target_type === 'router') entry.router = p.avg_rtt;
+      else if (p.target_type === 'nearest') entry.nearest = p.avg_rtt;
+      else if (p.target_type === 'custom') entry.custom = p.avg_rtt;
+      else if (p.target === '8.8.8.8') entry.dns = p.avg_rtt;
+      else if (p.target_type === 'dns' && entry.dns === null) entry.dns = p.avg_rtt;
+    });
+
+    const labels = Array.from(timeMap.keys());
+    const routerData = [];
+    const nearestData = [];
+    const dnsData = [];
+    const customData = [];
+
+    labels.forEach(t => {
+      const e = timeMap.get(t);
+      routerData.push(e.router);
+      nearestData.push(e.nearest);
+      dnsData.push(e.dns);
+      customData.push(e.custom);
+    });
+
+    pingChart.data.labels = labels;
+    pingChart.data.datasets = [
+      { label: 'Router domowy', data: routerData, borderColor: '#10b981', backgroundColor: 'rgba(16, 185, 129, 0.05)', tension: 0.15, pointRadius: 0, pointHitRadius: 6, borderWidth: 2, spanGaps: true, fill: false },
+      { label: 'Najbliższy węzeł', data: nearestData, borderColor: '#38bdf8', backgroundColor: 'rgba(56, 189, 248, 0.05)', tension: 0.15, pointRadius: 0, pointHitRadius: 6, borderWidth: 2, spanGaps: true, fill: false },
+      { label: 'Internet (8.8.8.8)', data: dnsData, borderColor: '#a855f7', backgroundColor: 'rgba(168, 85, 247, 0.05)', tension: 0.15, pointRadius: 0, pointHitRadius: 6, borderWidth: 2, spanGaps: true, fill: false },
+      { label: 'Własne cele', data: customData, borderColor: '#f59e0b', backgroundColor: 'rgba(245, 158, 11, 0.05)', tension: 0.15, pointRadius: 0, pointHitRadius: 6, borderWidth: 1.5, borderDash: [3, 3], spanGaps: true, fill: false }
+    ];
+    pingChart.update();
   }
 }
 
@@ -1652,20 +1839,73 @@ function updateModalPingView() {
   modalPingChart.data.datasets[3].data = cData;
   modalPingChart.update();
 
-  // Compute statistical breakdown
+  // Compute statistical breakdown & SmokePing distribution
   if (allValues.length > 0) {
     allValues.sort((a, b) => a - b);
     const min = allValues[0];
     const max = allValues[allValues.length - 1];
     const sum = allValues.reduce((acc, v) => acc + v, 0);
     const avg = sum / allValues.length;
+    const p50 = allValues[Math.floor(allValues.length * 0.50)] || avg;
     const p95 = allValues[Math.floor(allValues.length * 0.95)] || max;
+    const p99 = allValues[Math.floor(allValues.length * 0.99)] || max;
+    const smokeSpread = Math.max(0, p95 - min);
 
-    document.getElementById('modalMinPing').innerText = `${min.toFixed(1)} ms`;
-    document.getElementById('modalAvgPing').innerText = `${avg.toFixed(1)} ms`;
-    document.getElementById('modalP95Ping').innerText = `${p95.toFixed(1)} ms`;
-    document.getElementById('modalMaxPing').innerText = `${max.toFixed(1)} ms`;
-    document.getElementById('modalJitterPing').innerText = `±${cachedSummary ? cachedSummary.avg_jitter_ms.toFixed(1) : '1.2'} ms`;
+    const minEl = document.getElementById('modalMinPing');
+    if (minEl) minEl.innerText = `${min.toFixed(1)} ms`;
+    const p50El = document.getElementById('modalP50Ping');
+    if (p50El) p50El.innerText = `${p50.toFixed(1)} ms`;
+    const avgEl = document.getElementById('modalAvgPing');
+    if (avgEl) avgEl.innerText = `${avg.toFixed(1)} ms`;
+    const p95El = document.getElementById('modalP95Ping');
+    if (p95El) p95El.innerText = `${p95.toFixed(1)} ms`;
+    const maxEl = document.getElementById('modalMaxPing');
+    if (maxEl) maxEl.innerText = `${p99.toFixed(1)} ms`;
+    const jitterEl = document.getElementById('modalJitterPing');
+    if (jitterEl) jitterEl.innerText = `±${cachedSummary ? cachedSummary.avg_jitter_ms.toFixed(1) : '1.2'} ms`;
+    const spreadEl = document.getElementById('modalSmokeSpreadPing');
+    if (spreadEl) spreadEl.innerText = `±${smokeSpread.toFixed(1)} ms`;
+
+    // Compute Heatmap Buckets
+    let bUltra = 0, bGood = 0, bFair = 0, bHigh = 0, bCrit = 0;
+    allValues.forEach(v => {
+      if (v < 15) bUltra++;
+      else if (v <= 30) bGood++;
+      else if (v <= 60) bFair++;
+      else if (v <= 100) bHigh++;
+      else bCrit++;
+    });
+    const total = allValues.length;
+    const pctUltra = ((bUltra / total) * 100).toFixed(1);
+    const pctGood = ((bGood / total) * 100).toFixed(1);
+    const pctFair = ((bFair / total) * 100).toFixed(1);
+    const pctHigh = ((bHigh / total) * 100).toFixed(1);
+    const pctCrit = ((bCrit / total) * 100).toFixed(1);
+
+    const barU = document.getElementById('hmBarUltra');
+    if (barU) barU.style.width = `${pctUltra}%`;
+    const barG = document.getElementById('hmBarGood');
+    if (barG) barG.style.width = `${pctGood}%`;
+    const barF = document.getElementById('hmBarFair');
+    if (barF) barF.style.width = `${pctFair}%`;
+    const barH = document.getElementById('hmBarHigh');
+    if (barH) barH.style.width = `${pctHigh}%`;
+    const barC = document.getElementById('hmBarCrit');
+    if (barC) barC.style.width = `${pctCrit}%`;
+
+    const txtU = document.getElementById('hmPctUltra');
+    if (txtU) txtU.innerText = `${pctUltra}% (${bUltra})`;
+    const txtG = document.getElementById('hmPctGood');
+    if (txtG) txtG.innerText = `${pctGood}% (${bGood})`;
+    const txtF = document.getElementById('hmPctFair');
+    if (txtF) txtF.innerText = `${pctFair}% (${bFair})`;
+    const txtH = document.getElementById('hmPctHigh');
+    if (txtH) txtH.innerText = `${pctHigh}% (${bHigh})`;
+    const txtC = document.getElementById('hmPctCrit');
+    if (txtC) txtC.innerText = `${pctCrit}% (${bCrit})`;
+
+    const cntEl = document.getElementById('heatmapSampleCount');
+    if (cntEl) cntEl.innerText = `${total} próbek`;
 
     const mosPingEl = document.getElementById('modalMosPing');
     if (mosPingEl) {

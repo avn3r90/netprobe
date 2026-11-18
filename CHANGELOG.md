@@ -3,6 +3,20 @@
 Wszystkie istotne zmiany w projekcie NetProbe są dokumentowane w tym pliku.
 Format bazuje na [Keep a Changelog](https://keepachangelog.com/pl/1.0.0/), a wersjonowanie na [Semantic Versioning](https://semver.org/).
 
+## [0.6.0] - 2026-11-18
+
+### Dodano
+- **Wykresy i rozkład opóźnień w stylu SmokePing (SmokePing Latency & Jitter Heatmap):**
+  - Nowy interaktywny tryb wykresu **☁️ SMOKEPING** w głównym panelu telemetrii:
+    - Prezentacja stabilnej mediany opóźnień (p50) zamiast podatnej na zafałszowanie pojedynczymi pikami średniej.
+    - Wizualizacja chmury rozrzutu ("dymu") pakietów (Min do P95/Max) oraz linii średniej (Avg), uwidaczniająca niestabilność buforów ISP i mikro-przycięcia.
+    - Szybki przełącznik badanego celu (Internet 8.8.8.8, ISP, Router, Własne).
+  - **Heatmapa rozkładu opóźnień (Latency Buckets):**
+    - Podział próbek w oknie analitycznym na 5 koszyków opóźnień (<15ms, 15-30ms, 30-60ms, 60-100ms, >100ms) z wyliczaniem procentowego udziału i paska rozkładu.
+    - Wzbogacona matryca statystyczna o percentyle `p50`, `p95`, `p99 / Max Spike` oraz wskaźnik rozrzutu dymu (`p95 - Min`).
+  - **Próbkowanie pakietowe:**
+    - Zwiększenie serii próbkowania ICMP do 6 pakietów wysyłanych z interwałem 100 ms dla uzyskania rzeczywistego rozkładu statystycznego bez opóźniania pętli monitoringu.
+
 ## [0.5.0] - 2026-11-18
 
 ### Dodano

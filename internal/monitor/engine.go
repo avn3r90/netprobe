@@ -468,7 +468,7 @@ func (e *Engine) executePingCycle() {
 		wg.Add(1)
 		go func(idx int, target targetInfo) {
 			defer wg.Done()
-			results[idx] = RunPing(target.Target, target.TargetType, 3, 2*time.Second)
+			results[idx] = RunPing(target.Target, target.TargetType, 6, 2500*time.Millisecond)
 		}(i, t)
 	}
 	wg.Wait()

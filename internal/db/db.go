@@ -24,6 +24,8 @@ type PingSample struct {
 	RttMin     float64   `json:"rtt_min"`
 	RttAvg     float64   `json:"rtt_avg"`
 	RttMax     float64   `json:"rtt_max"`
+	RttP50     float64   `json:"rtt_p50"`
+	RttP95     float64   `json:"rtt_p95"`
 	Jitter     float64   `json:"jitter"`
 	PacketLoss float64   `json:"packet_loss"`
 	Success    bool      `json:"success"`
@@ -225,7 +227,11 @@ type SeriesPoint struct {
 	Timestamp  string  `json:"time"`
 	TargetType string  `json:"target_type"`
 	Target     string  `json:"target"`
+	RttMin     float64 `json:"rtt_min"`
 	AvgRtt     float64 `json:"avg_rtt"`
+	RttMax     float64 `json:"rtt_max"`
+	RttP50     float64 `json:"rtt_p50"`
+	RttP95     float64 `json:"rtt_p95"`
 	PacketLoss float64 `json:"packet_loss"`
 	Jitter     float64 `json:"jitter"`
 }
@@ -269,6 +275,8 @@ func (s *Store) initSchema() error {
 		rtt_min REAL NOT NULL,
 		rtt_avg REAL NOT NULL,
 		rtt_max REAL NOT NULL,
+		rtt_p50 REAL DEFAULT 0,
+		rtt_p95 REAL DEFAULT 0,
 		jitter REAL NOT NULL,
 		packet_loss REAL NOT NULL,
 		success INTEGER NOT NULL
@@ -455,15 +463,26 @@ func (s *Store) initSchema() error {
 	// Migration: add provider column to speedtest_samples if existing DB didn't have it
 	_, _ = s.db.Exec(`ALTER TABLE speedtest_samples ADD COLUMN provider TEXT DEFAULT 'ookla'`)
 	_, _ = s.db.Exec(`INSERT OR IGNORE INTO settings (key, value) VALUES ('speedtest_default_engine', 'ookla')`)
+	// Migration: add rtt_p50 and rtt_p95 columns to ping_samples if existing DB didn't have them
+	_, _ = s.db.Exec(`ALTER TABLE ping_samples ADD COLUMN rtt_p50 REAL DEFAULT 0`)
+	_, _ = s.db.Exec(`ALTER TABLE ping_samples ADD COLUMN rtt_p95 REAL DEFAULT 0`)
 	// Migration: auto-close any erroneous SPEED_DEGRADATION or stale orphaned incidents
 	_ = s.CloseStaleActiveIncidents()
 	return nil
 }
 
 func (s *Store) SavePingSample(sample PingSample) error {
+	p50 := sample.RttP50
+	if p50 <= 0 {
+		p50 = sample.RttAvg
+	}
+	p95 := sample.RttP95
+	if p95 <= 0 {
+		p95 = sample.RttMax
+	}
 	query := `INSERT INTO ping_samples 
-		(timestamp, target, target_type, rtt_min, rtt_avg, rtt_max, jitter, packet_loss, success)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+		(timestamp, target, target_type, rtt_min, rtt_avg, rtt_max, rtt_p50, rtt_p95, jitter, packet_loss, success)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
 	successInt := 0
 	if sample.Success {
 		successInt = 1
@@ -475,6 +494,8 @@ func (s *Store) SavePingSample(sample PingSample) error {
 		sample.RttMin,
 		sample.RttAvg,
 		sample.RttMax,
+		p50,
+		p95,
 		sample.Jitter,
 		sample.PacketLoss,
 		successInt,
@@ -751,7 +772,10 @@ func (s *Store) GetSummaryStats(since time.Time) (SummaryStats, error) {
 func (s *Store) GetPingSeries(since time.Time) ([]SeriesPoint, error) {
 	sinceStr := since.Format(time.RFC3339)
 	// Query recent samples - exclude internal audit samples to maintain continuous telemetry
-	query := `SELECT timestamp, target_type, target, rtt_avg, packet_loss, jitter 
+	query := `SELECT timestamp, target_type, target, rtt_min, rtt_avg, rtt_max,
+		CASE WHEN rtt_p50 > 0 THEN rtt_p50 ELSE rtt_avg END,
+		CASE WHEN rtt_p95 > 0 THEN rtt_p95 ELSE rtt_max END,
+		packet_loss, jitter 
 		FROM ping_samples 
 		WHERE timestamp >= ? AND target_type != 'audit'
 		ORDER BY timestamp ASC`
@@ -764,7 +788,7 @@ func (s *Store) GetPingSeries(since time.Time) ([]SeriesPoint, error) {
 	var points []SeriesPoint
 	for rows.Next() {
 		var p SeriesPoint
-		if err := rows.Scan(&p.Timestamp, &p.TargetType, &p.Target, &p.AvgRtt, &p.PacketLoss, &p.Jitter); err != nil {
+		if err := rows.Scan(&p.Timestamp, &p.TargetType, &p.Target, &p.RttMin, &p.AvgRtt, &p.RttMax, &p.RttP50, &p.RttP95, &p.PacketLoss, &p.Jitter); err != nil {
 			continue
 		}
 		points = append(points, p)

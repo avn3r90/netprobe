@@ -1,12 +1,27 @@
-# ⚡ NetProbe v0.5.0 - Konsola Telemetrii i Diagnostyki Sieciowej
+# ⚡ NetProbe v0.6.0 - Konsola Telemetrii i Diagnostyki Sieciowej
 
-Zaawansowane narzędzie w **Go (Golang)** do ciągłego próbkowania sieci, monitorowania opóźnień (Ping), stabilności (Jitter, Packet Loss), wielosilnikowej przepustowości (Speedtest Ookla vs Cloudflare vs Netflix Fast.com), diagnostyki przeskoków (**MTR / Traceroute**) oraz dostępności usług (DNS, HTTP).
+Zaawansowane narzędzie w **Go (Golang)** do ciągłego próbkowania sieci, monitorowania opóźnień (Ping), stabilności (Jitter, Packet Loss, wykresy i heatmapa rozkładu SmokePing), wielosilnikowej przepustowości (Speedtest Ookla vs Cloudflare vs Netflix Fast.com), diagnostyki przeskoków (**MTR / Traceroute**) oraz dostępności usług (DNS, HTTP).
 
 Zaprojektowane w stylistyce konsoli operacyjnej z interaktywną topologią sieci w czasie rzeczywistym, kalkulatorem transferów SLA, pełnoekranową analizą zakładek i bazą **SQLite** (retencja 14 dni).
 
 ---
 
-## 🌟 Nowe możliwości w v0.5.0
+## 🌟 Nowe możliwości w v0.6.0
+
+1. **Wykresy i chmura rozrzutu opóźnień w stylu SmokePing:**
+   - Wprowadzenie dedykowanego trybu **☁️ SMOKEPING** w głównym panelu telemetrii:
+     - Wykres oparty na stabilnej medianie (p50), eliminujący zakłamywanie trendu przez pojedyncze piki.
+     - Wizualizacja chmury rozrzutu ("dymu") pakietów (Min do P95/Max) oraz linii średniej (Avg), uwidaczniająca mikro-przycięcia i niestabilność buforów ISP.
+     - Szybki selektor celu (Internet 8.8.8.8, Węzeł ISP, Router domowy, Własne cele).
+2. **Heatmapa rozkładu opóźnień (Latency Buckets Heatmap):**
+   - Wizualny rozkład pakietów w oknie analitycznym z podziałem na 5 koszyków opóźnień (<15ms, 15-30ms, 30-60ms, 60-100ms, >100ms).
+   - Pełna matryca percentyli (`p50`, `p95`, `p99 / Max Spike`) oraz wskaźnik rozrzutu dymu (`p95 - Min`).
+3. **Zwiększona rozdzielczość próbkowania:**
+   - Próbkowanie ICMP podniesione do 6 pakietów wysyłanych co 100 ms dla uzyskania wiarygodnego rozkładu statystycznego bez obciążania łącza.
+
+---
+
+## 🌟 Poprzednie nowości (v0.5)
 
 1. **Wielosilnikowy Speedtest (Multi-Engine Speedtest):**
    - Zintegrowana obsługa trzech wiodących silników pomiarowych bez dodatkowych narzędzi zewnętrznych:
