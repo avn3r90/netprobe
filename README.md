@@ -1,12 +1,27 @@
-# ⚡ NetProbe v0.6.0 - Konsola Telemetrii i Diagnostyki Sieciowej
+# ⚡ NetProbe v0.7.0 - Konsola Telemetrii i Diagnostyki Sieciowej
 
-Zaawansowane narzędzie w **Go (Golang)** do ciągłego próbkowania sieci, monitorowania opóźnień (Ping), stabilności (Jitter, Packet Loss, wykresy i heatmapa rozkładu SmokePing), wielosilnikowej przepustowości (Speedtest Ookla vs Cloudflare vs Netflix Fast.com), diagnostyki przeskoków (**MTR / Traceroute**) oraz dostępności usług (DNS, HTTP).
+Zaawansowane narzędzie w **Go (Golang)** do ciągłego próbkowania sieci, monitorowania opóźnień (Ping), stabilności (Jitter, Packet Loss, wykresy i heatmapa rozkładu SmokePing), strażnika ciszy sieciowej (**Traffic Guard** wg wytycznych UKE), wielosilnikowej przepustowości (Speedtest Ookla vs Cloudflare vs Netflix Fast.com), diagnostyki przeskoków (**MTR / Traceroute**) oraz dostępności usług (DNS, HTTP).
 
 Zaprojektowane w stylistyce konsoli operacyjnej z interaktywną topologią sieci w czasie rzeczywistym, kalkulatorem transferów SLA, pełnoekranową analizą zakładek i bazą **SQLite** (retencja 14 dni).
 
 ---
 
-## 🌟 Nowe możliwości w v0.6.0
+## 🌟 Nowe możliwości w v0.7.0
+
+1. **Strażnik Bezczynności Sieci (Traffic Guard // Metodyka UKE PRO Speed Test):**
+   - Automatyczna weryfikacja ciszy sieciowej interfejsu (tło pobierania/wysyłania w sieci lokalnej i na hoście) tuż przed rozpoczęciem każdego pomiaru przepustowości (Speedtest Ookla, Cloudflare, Fast.com oraz audytów SLA).
+   - Ochrona przed fałszywymi zarzutami naruszenia SLA: eliminacja sytuacji, w których pobieranie plików, streaming wideo lub aktualizacje w tle w sieci LAN zaniżały wynik pomiaru i prowadziły do nieuzasadnionych roszczeń.
+   - Natywny odczyt liczników interfejsów sieciowych bez zewnętrznych narzędzi i bez CGo:
+     - **Windows:** Pobieranie statystyk interfejsów przez Win32 API `GetIfTable2Ex` (`golang.org/x/sys/windows`).
+     - **Linux / Docker:** Analiza liczników `rx_bytes` i `tx_bytes` z `/proc/net/dev`.
+   - Konfigurowalny próg ciszy (domyślnie `2.0 Mbps` wg norm certyfikowanego pomiaru UKE) oraz dwa tryby pracy:
+     - `warn` (domyślny): Zezwala na dokończenie pomiaru, rejestruje próbkę jako `BUSY` z dokładnym rozmiarem tła i zamieszcza zastrzeżenie prawne UKE w dzienniku incydentów i raportach.
+     - `strict`: Rygorystyczny tryb UKE przerywający i blokujący test w przypadku braku pełnej bezczynności łącza.
+   - Przycisk szybkiego badania tła w czasie rzeczywistym w panelu Ustawień oraz etykiety Traffic Guard na kartach poszczególnych silników i w nagłówku okna Speedtest.
+
+---
+
+## 🌟 Poprzednie nowości (v0.6)
 
 1. **Wykresy i chmura rozrzutu opóźnień w stylu SmokePing:**
    - Wprowadzenie dedykowanego trybu **☁️ SMOKEPING** w głównym panelu telemetrii:

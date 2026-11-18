@@ -58,6 +58,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /api/series", s.handleSeries)
 	s.mux.HandleFunc("GET /api/speedtests", s.handleSpeedtests)
 	s.mux.HandleFunc("GET /api/speedtest/engines", s.handleSpeedtestEngines)
+	s.mux.HandleFunc("GET /api/traffic-guard/check", s.handleTrafficGuardCheck)
 	s.mux.HandleFunc("GET /api/incidents", s.handleIncidents)
 	s.mux.HandleFunc("GET /api/mtr", s.handleMTR)
 	s.mux.HandleFunc("POST /api/speedtest/run", s.handleTriggerSpeedtest)
@@ -121,7 +122,7 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeJSON(w, http.StatusOK, map[string]interface{}{
-		"version":             "0.6.0",
+		"version":             "0.7.0",
 		"status":              status,
 		"active_incident":     activeInc,
 		"geo":                 geoInfo,
@@ -252,6 +253,19 @@ func (s *Server) handleSpeedtestEngines(w http.ResponseWriter, r *http.Request) 
 		{"id": "all", "name": "Wszystkie silniki", "desc": "Sekwencyjny test porównawczy (Ookla + Cloudflare + Fast.com)"},
 	}
 	writeJSON(w, http.StatusOK, engines)
+}
+
+func (s *Server) handleTrafficGuardCheck(w http.ResponseWriter, r *http.Request) {
+	res, err := s.engine.CheckTrafficSilence()
+	if err != nil && res != nil && !res.Passed {
+		writeJSON(w, http.StatusOK, res)
+		return
+	}
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
 }
 
 func (s *Server) handleTriggerMTR(w http.ResponseWriter, r *http.Request) {
@@ -656,7 +670,7 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, statusCode, map[string]interface{}{
 		"status":         statusStr,
 		"database":       dbStatus,
-		"version":        "0.6.0",
+		"version":        "0.7.0",
 		"uptime_seconds": uptimeSec,
 		"timestamp":      time.Now().Format(time.RFC3339),
 	})

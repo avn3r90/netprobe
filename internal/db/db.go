@@ -60,8 +60,10 @@ type SpeedtestSample struct {
 	ServerDistance float64   `json:"server_distance"`
 	LatencyMs      float64   `json:"latency_ms"`
 	DownloadMbps   float64   `json:"download_mbps"`
-	UploadMbps     float64   `json:"upload_mbps"`
-	Provider       string    `json:"provider"` // "ookla", "cloudflare", "fast"
+	UploadMbps            float64   `json:"upload_mbps"`
+	Provider              string    `json:"provider"` // "ookla", "cloudflare", "fast"
+	TrafficGuardStatus    string    `json:"traffic_guard_status"` // "CLEAR", "BUSY", "DISABLED"
+	BackgroundTrafficMbps float64   `json:"background_traffic_mbps"`
 }
 
 type MTRRun struct {
@@ -316,7 +318,9 @@ func (s *Store) initSchema() error {
 		latency_ms REAL NOT NULL,
 		download_mbps REAL NOT NULL,
 		upload_mbps REAL NOT NULL,
-		provider TEXT DEFAULT 'ookla'
+		provider TEXT DEFAULT 'ookla',
+		traffic_guard_status TEXT DEFAULT 'CLEAR',
+		background_traffic_mbps REAL DEFAULT 0
 	);
 	CREATE INDEX IF NOT EXISTS idx_speedtest_time ON speedtest_samples(timestamp);
 
@@ -447,6 +451,9 @@ func (s *Store) initSchema() error {
 		('mtr_default_target', '8.8.8.8'),
 		('auto_mtr_mode', 'failed'),
 		('data_retention_days', '14'),
+		('traffic_guard_enabled', '1'),
+		('traffic_guard_threshold_mbps', '2.0'),
+		('traffic_guard_mode', 'warn'),
 		('is_configured', '0');
 	`
 	_, err := s.db.Exec(schema)
@@ -463,6 +470,12 @@ func (s *Store) initSchema() error {
 	// Migration: add provider column to speedtest_samples if existing DB didn't have it
 	_, _ = s.db.Exec(`ALTER TABLE speedtest_samples ADD COLUMN provider TEXT DEFAULT 'ookla'`)
 	_, _ = s.db.Exec(`INSERT OR IGNORE INTO settings (key, value) VALUES ('speedtest_default_engine', 'ookla')`)
+	// Migration: add traffic guard columns to speedtest_samples and default settings
+	_, _ = s.db.Exec(`ALTER TABLE speedtest_samples ADD COLUMN traffic_guard_status TEXT DEFAULT 'CLEAR'`)
+	_, _ = s.db.Exec(`ALTER TABLE speedtest_samples ADD COLUMN background_traffic_mbps REAL DEFAULT 0`)
+	_, _ = s.db.Exec(`INSERT OR IGNORE INTO settings (key, value) VALUES ('traffic_guard_enabled', '1')`)
+	_, _ = s.db.Exec(`INSERT OR IGNORE INTO settings (key, value) VALUES ('traffic_guard_threshold_mbps', '2.0')`)
+	_, _ = s.db.Exec(`INSERT OR IGNORE INTO settings (key, value) VALUES ('traffic_guard_mode', 'warn')`)
 	// Migration: add rtt_p50 and rtt_p95 columns to ping_samples if existing DB didn't have them
 	_, _ = s.db.Exec(`ALTER TABLE ping_samples ADD COLUMN rtt_p50 REAL DEFAULT 0`)
 	_, _ = s.db.Exec(`ALTER TABLE ping_samples ADD COLUMN rtt_p95 REAL DEFAULT 0`)
@@ -544,9 +557,13 @@ func (s *Store) SaveSpeedtestSample(sample SpeedtestSample) error {
 	if provider == "" {
 		provider = "ookla"
 	}
+	tgStatus := sample.TrafficGuardStatus
+	if tgStatus == "" {
+		tgStatus = "CLEAR"
+	}
 	query := `INSERT INTO speedtest_samples 
-		(timestamp, server_id, server_name, server_sponsor, server_distance, latency_ms, download_mbps, upload_mbps, provider)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+		(timestamp, server_id, server_name, server_sponsor, server_distance, latency_ms, download_mbps, upload_mbps, provider, traffic_guard_status, background_traffic_mbps)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
 	_, err := s.db.Exec(query,
 		sample.Timestamp.Format(time.RFC3339),
 		sample.ServerID,
@@ -557,6 +574,8 @@ func (s *Store) SaveSpeedtestSample(sample SpeedtestSample) error {
 		sample.DownloadMbps,
 		sample.UploadMbps,
 		provider,
+		tgStatus,
+		sample.BackgroundTrafficMbps,
 	)
 	return err
 }
@@ -745,9 +764,9 @@ func (s *Store) GetSummaryStats(since time.Time) (SummaryStats, error) {
 	// Latest Speedtest
 	var st SpeedtestSample
 	var stTimeStr string
-	stRow := s.db.QueryRow(`SELECT id, timestamp, server_id, server_name, server_sponsor, server_distance, latency_ms, download_mbps, upload_mbps, COALESCE(provider, 'ookla')
+	stRow := s.db.QueryRow(`SELECT id, timestamp, server_id, server_name, server_sponsor, server_distance, latency_ms, download_mbps, upload_mbps, COALESCE(provider, 'ookla'), COALESCE(traffic_guard_status, 'CLEAR'), COALESCE(background_traffic_mbps, 0)
 		FROM speedtest_samples WHERE timestamp >= ? ORDER BY id DESC LIMIT 1`, sinceStr)
-	if err := stRow.Scan(&st.ID, &stTimeStr, &st.ServerID, &st.ServerName, &st.ServerSponsor, &st.ServerDistance, &st.LatencyMs, &st.DownloadMbps, &st.UploadMbps, &st.Provider); err == nil {
+	if err := stRow.Scan(&st.ID, &stTimeStr, &st.ServerID, &st.ServerName, &st.ServerSponsor, &st.ServerDistance, &st.LatencyMs, &st.DownloadMbps, &st.UploadMbps, &st.Provider, &st.TrafficGuardStatus, &st.BackgroundTrafficMbps); err == nil {
 		st.Timestamp, _ = time.Parse(time.RFC3339, stTimeStr)
 		stats.LatestSpeedtest = &st
 	}
@@ -798,7 +817,7 @@ func (s *Store) GetPingSeries(since time.Time) ([]SeriesPoint, error) {
 
 func (s *Store) GetSpeedtestHistory(since time.Time) ([]SpeedtestSample, error) {
 	sinceStr := since.Format(time.RFC3339)
-	query := `SELECT id, timestamp, server_id, server_name, server_sponsor, server_distance, latency_ms, download_mbps, upload_mbps, COALESCE(provider, 'ookla')
+	query := `SELECT id, timestamp, server_id, server_name, server_sponsor, server_distance, latency_ms, download_mbps, upload_mbps, COALESCE(provider, 'ookla'), COALESCE(traffic_guard_status, 'CLEAR'), COALESCE(background_traffic_mbps, 0)
 		FROM speedtest_samples WHERE timestamp >= ? ORDER BY timestamp ASC`
 	rows, err := s.db.Query(query, sinceStr)
 	if err != nil {
@@ -810,7 +829,7 @@ func (s *Store) GetSpeedtestHistory(since time.Time) ([]SpeedtestSample, error) 
 	for rows.Next() {
 		var st SpeedtestSample
 		var timeStr string
-		if err := rows.Scan(&st.ID, &timeStr, &st.ServerID, &st.ServerName, &st.ServerSponsor, &st.ServerDistance, &st.LatencyMs, &st.DownloadMbps, &st.UploadMbps, &st.Provider); err == nil {
+		if err := rows.Scan(&st.ID, &timeStr, &st.ServerID, &st.ServerName, &st.ServerSponsor, &st.ServerDistance, &st.LatencyMs, &st.DownloadMbps, &st.UploadMbps, &st.Provider, &st.TrafficGuardStatus, &st.BackgroundTrafficMbps); err == nil {
 			st.Timestamp, _ = time.Parse(time.RFC3339, timeStr)
 			list = append(list, st)
 		}

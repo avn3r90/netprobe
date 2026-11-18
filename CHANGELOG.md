@@ -3,6 +3,20 @@
 Wszystkie istotne zmiany w projekcie NetProbe są dokumentowane w tym pliku.
 Format bazuje na [Keep a Changelog](https://keepachangelog.com/pl/1.0.0/), a wersjonowanie na [Semantic Versioning](https://semver.org/).
 
+## [0.7.0] - 2026-11-18
+
+### Dodano
+- **Strażnik Bezczynności Sieci (Traffic Guard // Metodyka UKE PRO Speed Test):**
+  - Automatyczna weryfikacja ciszy sieciowej interfejsu (badanie ruchu LAN/hosta w oknie ~1.2s) przed wykonaniem każdego pomiaru przepustowości Speedtest (zarówno testów ręcznych, jak i cyklicznych audytów SLA).
+  - Ochrona przed fałszywymi zarzutami naruszenia SLA: eliminacja sytuacji, w których lokalne pobieranie, streaming wideo lub aktualizacje w tle w sieci domowej fałszowały wynik pomiaru i prowadziły do niezasadnych roszczeń reklamacyjnych.
+  - Bezpośredni, natywny odczyt liczników interfejsów sieciowych (brak CGo, brak zewnętrznych zależności):
+    - **Windows:** Wykorzystanie Win32 API `GetIfTable2Ex` (`golang.org/x/sys/windows`).
+    - **Linux / Docker:** Odczyt liczników `rx_bytes` i `tx_bytes` z `/proc/net/dev`.
+  - Konfigurowalny próg tła (domyślnie `2.0 Mbps` wg norm certyfikowanego pomiaru UKE) oraz tryby działania:
+    - `warn` (domyślny): Zezwala na dokończenie pomiaru, oznacza próbkę jako `BUSY` z dokładnym rozmiarem tła i zamieszcza zastrzeżenie prawne UKE w dzienniku incydentów.
+    - `strict`: Rygorystyczny tryb UKE przerywający i blokujący test w przypadku braku pełnej bezczynności łącza.
+  - Przycisk szybkiego badania tła w czasie rzeczywistym w panelu Ustawień oraz etykiety Traffic Guard na kartach poszczególnych silników (Ookla, Cloudflare, Fast.com).
+
 ## [0.6.0] - 2026-11-18
 
 ### Dodano

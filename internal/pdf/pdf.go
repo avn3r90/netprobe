@@ -145,7 +145,7 @@ func GenerateAuditReportPDF(audit *db.AuditRun, geoInfo *geo.Info, cfg *config.C
 		pdf.SetY(-12)
 		pdf.SetFont("Arial", "I", 7.5)
 		pdf.SetTextColor(colSlateMuted[0], colSlateMuted[1], colSlateMuted[2])
-		leftText := cleanStr("NetProbe v0.6.0 // Raport Certyfikowanego Audytu Lacza (Rozporzadzenie PE i Rady UE 2015/2120 / UKE)")
+		leftText := cleanStr("NetProbe v0.7.0 // Raport Certyfikowanego Audytu Lacza (Rozporzadzenie PE i Rady UE 2015/2120 / UKE)")
 		rightText := fmt.Sprintf("Strona %d z {nb}", pdf.PageNo())
 		pdf.CellFormat(120, 8, leftText, "", 0, "L", false, 0, "")
 		pdf.CellFormat(62, 8, rightText, "", 0, "R", false, 0, "")
@@ -740,7 +740,7 @@ func GenerateHistoryReportPDF(
 		pdf.SetY(-12)
 		pdf.SetFont("Arial", "I", 7.5)
 		pdf.SetTextColor(colSlateMuted[0], colSlateMuted[1], colSlateMuted[2])
-		leftText := cleanStr("NetProbe v0.6.0 // Raport Reklamacyjny Historii Pomiarow (UKE / Rozporzadzenie PE i Rady UE 2015/2120)")
+		leftText := cleanStr("NetProbe v0.7.0 // Raport Reklamacyjny Historii Pomiarow (UKE / Rozporzadzenie PE i Rady UE 2015/2120)")
 		rightText := fmt.Sprintf("Strona %d z {nb}", pdf.PageNo())
 		pdf.CellFormat(120, 8, leftText, "", 0, "L", false, 0, "")
 		pdf.CellFormat(62, 8, rightText, "", 0, "R", false, 0, "")
@@ -1225,7 +1225,7 @@ func GenerateEventsReportPDF(
 		pdf.SetY(-12)
 		pdf.SetFont("Arial", "I", 7.5)
 		pdf.SetTextColor(colSlateMuted[0], colSlateMuted[1], colSlateMuted[2])
-		leftText := cleanStr("NetProbe v0.6.0 // Rejestr Zdarzen i Dziennik Awarii (Prawo Telekomunikacyjne art. 104/106 / UKE)")
+		leftText := cleanStr("NetProbe v0.7.0 // Rejestr Zdarzen i Dziennik Awarii (Prawo Telekomunikacyjne art. 104/106 / UKE)")
 		rightText := fmt.Sprintf("Strona %d z {nb}", pdf.PageNo())
 		pdf.CellFormat(120, 8, leftText, "", 0, "L", false, 0, "")
 		pdf.CellFormat(62, 8, rightText, "", 0, "R", false, 0, "")
@@ -1578,7 +1578,7 @@ func GenerateEventsReportPDF(
 	pdf.SetXY(19, legalBoxY+6.5)
 	pdf.SetFont("Arial", "", 6.8)
 	pdf.SetTextColor(colBodyText[0], colBodyText[1], colBodyText[2])
-	legalFormula := fmt.Sprintf("Niniejszy dziennik zdarzen stanowi dowod techniczny wygenerowany przez certyfikowany silnik audytowy NetProbe v0.6.0.\n"+
+	legalFormula := fmt.Sprintf("Niniejszy dziennik zdarzen stanowi dowod techniczny wygenerowany przez certyfikowany silnik audytowy NetProbe v0.7.0.\n"+
 		"Zgodnie z art. 106 ust. 1 i 2 ustawy Prawo Telekomunikacyjne oraz Rozporzadzeniem PE i Rady (UE) 2015/2120, dostawca uslug ma obowiazek swiadczenia uslug o okreslonych w umowie parametrach jakosciowych.\n"+
 		"Kazda awaria trwala (>%d min) oraz ciagla degradacja przepustowosci ponizej 70%% deklarowanej wartosci stanowi nienalezyte wykonanie umowy i uprawnia abonenta do zadoscuczynienia, obnizenia abonamentu lub rozwiazania umowy z winy operatora.",
 		threshMin)

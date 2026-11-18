@@ -92,9 +92,47 @@ func (e *Engine) Stop() {
 	log.Println("[ENGINE] Network monitoring engine stopped.")
 }
 
+// CheckTrafficSilence runs pre-flight network background traffic verification modeled after UKE PRO Speed Test.
+func (e *Engine) CheckTrafficSilence() (*TrafficGuardResult, error) {
+	enabled := e.store.GetSetting("traffic_guard_enabled", "1") == "1"
+	if !enabled {
+		return &TrafficGuardResult{
+			Status:        "DISABLED",
+			TrafficMbps:   0,
+			ThresholdMbps: 0,
+			Mode:          "warn",
+			Passed:        true,
+			Message:       "Strażnik ciszy sieciowej wyłączony",
+		}, nil
+	}
+
+	threshStr := e.store.GetSetting("traffic_guard_threshold_mbps", "2.0")
+	thresh, err := strconv.ParseFloat(threshStr, 64)
+	if err != nil || thresh <= 0 {
+		thresh = 2.0
+	}
+
+	mode := e.store.GetSetting("traffic_guard_mode", "warn")
+	return CheckTrafficSilence(thresh, mode, 2)
+}
+
 func (e *Engine) TriggerSpeedtest(engine string) (*db.SpeedtestSample, error) {
 	if engine == "" {
 		engine = e.store.GetSetting("speedtest_default_engine", "ookla")
+	}
+
+	// 1. Verify network background traffic via Traffic Guard
+	tgRes, tgErr := e.CheckTrafficSilence()
+	if tgErr != nil && tgRes != nil && !tgRes.Passed {
+		log.Printf("[TRAFFIC-GUARD] Strict block: %v", tgErr)
+		return nil, tgErr
+	}
+
+	tgStatus := "CLEAR"
+	var tgTraffic float64
+	if tgRes != nil {
+		tgStatus = tgRes.Status
+		tgTraffic = tgRes.TrafficMbps
 	}
 
 	if engine == "all" {
@@ -103,6 +141,8 @@ func (e *Engine) TriggerSpeedtest(engine string) (*db.SpeedtestSample, error) {
 			return nil, err
 		}
 		for _, s := range samples {
+			s.TrafficGuardStatus = tgStatus
+			s.BackgroundTrafficMbps = tgTraffic
 			_ = e.store.SaveSpeedtestSample(*s)
 			e.evaluateSpeedSLA(s)
 		}
@@ -116,6 +156,9 @@ func (e *Engine) TriggerSpeedtest(engine string) (*db.SpeedtestSample, error) {
 	if err != nil {
 		return nil, err
 	}
+	sample.TrafficGuardStatus = tgStatus
+	sample.BackgroundTrafficMbps = tgTraffic
+
 	if err := e.store.SaveSpeedtestSample(*sample); err != nil {
 		log.Printf("[ENGINE] Failed to save speedtest sample: %v", err)
 	}
@@ -131,12 +174,28 @@ func (e *Engine) TriggerSpeedtestMulti(engine string) ([]*db.SpeedtestSample, er
 		engine = e.store.GetSetting("speedtest_default_engine", "ookla")
 	}
 
+	// 1. Verify network background traffic via Traffic Guard
+	tgRes, tgErr := e.CheckTrafficSilence()
+	if tgErr != nil && tgRes != nil && !tgRes.Passed {
+		log.Printf("[TRAFFIC-GUARD] Strict block: %v", tgErr)
+		return nil, tgErr
+	}
+
+	tgStatus := "CLEAR"
+	var tgTraffic float64
+	if tgRes != nil {
+		tgStatus = tgRes.Status
+		tgTraffic = tgRes.TrafficMbps
+	}
+
 	if engine == "all" {
 		samples, err := e.speedTest.RunAll()
 		if err != nil {
 			return nil, err
 		}
 		for _, s := range samples {
+			s.TrafficGuardStatus = tgStatus
+			s.BackgroundTrafficMbps = tgTraffic
 			_ = e.store.SaveSpeedtestSample(*s)
 			e.evaluateSpeedSLA(s)
 		}
@@ -147,6 +206,9 @@ func (e *Engine) TriggerSpeedtestMulti(engine string) ([]*db.SpeedtestSample, er
 	if err != nil {
 		return nil, err
 	}
+	sample.TrafficGuardStatus = tgStatus
+	sample.BackgroundTrafficMbps = tgTraffic
+
 	_ = e.store.SaveSpeedtestSample(*sample)
 	e.evaluateSpeedSLA(sample)
 	return []*db.SpeedtestSample{sample}, nil
@@ -165,6 +227,10 @@ func (e *Engine) evaluateSpeedSLA(sample *db.SpeedtestSample) {
 			achievedPercent := (sample.DownloadMbps / nominalDown) * 100.0
 			desc := fmt.Sprintf("Przepustowość pobierania drastycznie spadła do %.1f Mbps (zaledwie %.1f%% wartości deklarowanej w umowie: %.0f Mbps). Próg alertu SLA to %.0f%% (%.1f Mbps).",
 				sample.DownloadMbps, achievedPercent, nominalDown, thresholdPercent, minExpected)
+
+			if sample.TrafficGuardStatus == "BUSY" {
+				desc += fmt.Sprintf(" [UWAGA UKE]: W trakcie pomiaru wykryto ruch w tle sieci lokalnej (%.2f Mbps). Wynik może wynikać z aktywności urządzeń w sieci LAN i nie stanowi podstawy do formalnej reklamacji SLA.", sample.BackgroundTrafficMbps)
+			}
 
 			endTime := sample.Timestamp.Add(20 * time.Second)
 			_, _ = e.store.StartIncident(db.Incident{
@@ -955,35 +1021,50 @@ func (e *Engine) RunFullAuditCycle(reason string) (*db.AuditRun, error) {
 	// =========================================================================
 	// KROK 3/5: Pomiar przepustowości Speedtest i SLA (3 niezależne próby)
 	// =========================================================================
+	updateProgress(3, 33, "Krok 3/5: Weryfikacja ciszy sieciowej przed Speedtest (Traffic Guard)...")
+	tgRes, tgErr := e.CheckTrafficSilence()
+	auditTGStatus := "CLEAR"
+	var auditTGTraffic float64
+	if tgRes != nil {
+		auditTGStatus = tgRes.Status
+		auditTGTraffic = tgRes.TrafficMbps
+	}
+
 	var speedRuns []db.SpeedRunDetail
 	var totalDl, totalUl float64
 	var validSpeedCount int
 
-	for iter := 1; iter <= 3; iter++ {
-		progressPct := 35 + (iter-1)*12
-		updateProgress(3, progressPct, fmt.Sprintf("Krok 3/5: Pomiar przepustowości Speedtest (Próba %d/3: Download & Upload)...", iter))
+	if tgErr != nil && tgRes != nil && !tgRes.Passed {
+		log.Printf("[AUDYT] Traffic Guard zablokował pomiary prędkości w audycie (tryb strict): %v", tgErr)
+	} else {
+		for iter := 1; iter <= 3; iter++ {
+			progressPct := 35 + (iter-1)*12
+			updateProgress(3, progressPct, fmt.Sprintf("Krok 3/5: Pomiar przepustowości Speedtest (Próba %d/3: Download & Upload)...", iter))
 
-		auditEngine := e.store.GetSetting("speedtest_default_engine", "ookla")
-		if auditEngine == "all" {
-			auditEngine = "ookla"
-		}
-		speedSample, err := e.speedTest.Run(auditEngine, "")
-		if err == nil && speedSample != nil {
-			_ = e.store.SaveSpeedtestSample(*speedSample)
-			totalDl += speedSample.DownloadMbps
-			totalUl += speedSample.UploadMbps
-			validSpeedCount++
-			speedRuns = append(speedRuns, db.SpeedRunDetail{
-				RunNum:       iter,
-				DownloadMbps: speedSample.DownloadMbps,
-				UploadMbps:   speedSample.UploadMbps,
-			})
-			e.evaluateSpeedSLA(speedSample)
-		} else {
-			log.Printf("[AUDYT] Speedtest próba %d/3 ostrzeżenie: %v", iter, err)
-		}
-		if iter < 3 {
-			time.Sleep(500 * time.Millisecond)
+			auditEngine := e.store.GetSetting("speedtest_default_engine", "ookla")
+			if auditEngine == "all" {
+				auditEngine = "ookla"
+			}
+			speedSample, err := e.speedTest.Run(auditEngine, "")
+			if err == nil && speedSample != nil {
+				speedSample.TrafficGuardStatus = auditTGStatus
+				speedSample.BackgroundTrafficMbps = auditTGTraffic
+				_ = e.store.SaveSpeedtestSample(*speedSample)
+				totalDl += speedSample.DownloadMbps
+				totalUl += speedSample.UploadMbps
+				validSpeedCount++
+				speedRuns = append(speedRuns, db.SpeedRunDetail{
+					RunNum:       iter,
+					DownloadMbps: speedSample.DownloadMbps,
+					UploadMbps:   speedSample.UploadMbps,
+				})
+				e.evaluateSpeedSLA(speedSample)
+			} else {
+				log.Printf("[AUDYT] Speedtest próba %d/3 ostrzeżenie: %v", iter, err)
+			}
+			if iter < 3 {
+				time.Sleep(500 * time.Millisecond)
+			}
 		}
 	}
 
@@ -1160,6 +1241,9 @@ func (e *Engine) RunFullAuditCycle(reason string) (*db.AuditRun, error) {
 		audit.FastestDNS, audit.FastestDNSMs,
 		audit.MTRTarget, audit.MTRHopsCount, avgTargetLoss,
 	)
+	if auditTGStatus == "BUSY" {
+		audit.Summary += fmt.Sprintf(" [Traffic Guard: wykryto ruch w tle %.1f Mbps]", auditTGTraffic)
+	}
 
 	// Zapisz szczegóły serii pomiarowych w JSON
 	detailsObj := db.AuditDetails{

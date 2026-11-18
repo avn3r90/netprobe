@@ -22,7 +22,7 @@
         <div class="brand-text">
           <div class="brand-title">
             <span>NETPROBE</span>
-            <span class="sys-ver">v0.6.0</span>
+            <span class="sys-ver">v0.7.0</span>
           </div>
           <div class="brand-sub">KONSOLA TELEMETRII I DIAGNOSTYKI SIECIOWEJ</div>
         </div>
@@ -620,8 +620,13 @@
               ⚡ PORÓWNAJ WSZYSTKIE 3
             </button>
           </div>
-          <div id="modalSpeedRunningIndicator" class="mono hidden" style="font-size:0.75rem; color:#38bdf8;">
-            <span class="pulse-blue" style="display:inline-block; width:8px; height:8px; border-radius:50%; margin-right:4px;"></span> Pomiar w toku...
+          <div style="display:flex; align-items:center; gap:0.6rem;">
+            <div id="modalTrafficGuardPill" class="tg-badge tg-clear" title="Strażnik ciszy sieciowej wg normy UKE PRO Speed Test">
+              🛡️ CISZA SIECIOWA (UKE OK)
+            </div>
+            <div id="modalSpeedRunningIndicator" class="mono hidden" style="font-size:0.75rem; color:#38bdf8;">
+              <span class="pulse-blue" style="display:inline-block; width:8px; height:8px; border-radius:50%; margin-right:4px;"></span> Pomiar w toku...
+            </div>
           </div>
         </div>
 
@@ -678,7 +683,10 @@
             <!-- Card Ookla -->
             <div class="engine-card" id="cardEngineOokla">
               <div class="engine-card-header">
-                <span class="engine-pill pill-ookla">OOKLA SPEEDTEST</span>
+                <div style="display:flex; align-items:center; gap:0.4rem;">
+                  <span class="engine-pill pill-ookla">OOKLA SPEEDTEST</span>
+                  <span class="tg-badge tg-clear" id="ooklaTGBadge" style="font-size:0.6rem; padding:0.1rem 0.35rem;">🛡️ CISZA</span>
+                </div>
                 <span class="mono" style="font-size:0.68rem; color:#64748b;" id="ooklaTime">--:--</span>
               </div>
               <div style="display:flex; justify-content:space-between; align-items:baseline; margin-top:0.3rem;">
@@ -700,7 +708,10 @@
             <!-- Card Cloudflare -->
             <div class="engine-card" id="cardEngineCloudflare">
               <div class="engine-card-header">
-                <span class="engine-pill pill-cloudflare">CLOUDFLARE EDGE</span>
+                <div style="display:flex; align-items:center; gap:0.4rem;">
+                  <span class="engine-pill pill-cloudflare">CLOUDFLARE EDGE</span>
+                  <span class="tg-badge tg-clear" id="cfTGBadge" style="font-size:0.6rem; padding:0.1rem 0.35rem;">🛡️ CISZA</span>
+                </div>
                 <span class="mono" style="font-size:0.68rem; color:#64748b;" id="cfTime">--:--</span>
               </div>
               <div style="display:flex; justify-content:space-between; align-items:baseline; margin-top:0.3rem;">
@@ -722,7 +733,10 @@
             <!-- Card Fast.com -->
             <div class="engine-card" id="cardEngineFast">
               <div class="engine-card-header">
-                <span class="engine-pill pill-fast">NETFLIX FAST.COM</span>
+                <div style="display:flex; align-items:center; gap:0.4rem;">
+                  <span class="engine-pill pill-fast">NETFLIX FAST.COM</span>
+                  <span class="tg-badge tg-clear" id="fastTGBadge" style="font-size:0.6rem; padding:0.1rem 0.35rem;">🛡️ CISZA</span>
+                </div>
                 <span class="mono" style="font-size:0.68rem; color:#64748b;" id="fastTime">--:--</span>
               </div>
               <div style="display:flex; justify-content:space-between; align-items:baseline; margin-top:0.3rem;">
@@ -983,9 +997,46 @@
             </div>
           </div>
 
-          <!-- Sekcja 5: Retencja danych -->
+          <!-- Sekcja 5: Strażnik Bezczynności Sieci (Traffic Guard) -->
           <div class="settings-group">
-            <h4 class="group-title">5. RETENCJA DANYCH I OCHRONA DYSKU</h4>
+            <h4 class="group-title">5. STRAŻNIK CISZY SIECIOWEJ // TRAFFIC GUARD (METODYKA UKE PRO SPEED TEST)</h4>
+            <p class="field-hint" style="color: #cbd5e1; margin-bottom: 0.75rem;">
+              Zgodnie z certyfikowaną metodyką Urzędu Komunikacji Elektronicznej (UKE), rzetelny i prawnie wiążący pomiar prędkości wymaga <strong>bezczynności łącza</strong>. Strażnik bada lokalne tło sieciowe (pobieranie przez domowników, aktualizacje w tle) tuż przed uruchomieniem Speedtestu, chroniąc przed fałszywymi zarzutami naruszenia SLA.
+            </p>
+            <div class="form-row-three">
+              <div class="field-box">
+                <label for="setTrafficGuardEnabled">Strażnik Traffic Guard:</label>
+                <select id="setTrafficGuardEnabled" class="ops-input">
+                  <option value="1" selected>Włączony (Zalecane)</option>
+                  <option value="0">Wyłączony</option>
+                </select>
+                <span class="field-hint">Automatyczne badanie tła przed każdym pomiarem</span>
+              </div>
+              <div class="field-box">
+                <label for="setTrafficGuardThreshold">Dopuszczalny próg tła (Mbps):</label>
+                <input type="number" id="setTrafficGuardThreshold" class="ops-input mono" min="0.1" max="100" step="0.1" value="2.0" required>
+                <span class="field-hint">Domyślnie 2.0 Mbps (standard certyfikowany UKE)</span>
+              </div>
+              <div class="field-box">
+                <label for="setTrafficGuardMode">Reakcja na aktywność w tle:</label>
+                <select id="setTrafficGuardMode" class="ops-input">
+                  <option value="warn" selected>Ostrzegaj (pomiar wykonany, oznaczony jako obciążony)</option>
+                  <option value="strict">Rygorystyczny UKE (zablokuj pomiar przy braku ciszy)</option>
+                </select>
+                <span class="field-hint">Tryb 'warn' oznacza próbkę w logach; 'strict' przerywa test</span>
+              </div>
+            </div>
+            <div class="tg-test-box">
+              <button type="button" id="btnTestTrafficGuard" class="action-btn" style="padding: 0.4rem 0.9rem; font-size: 0.75rem; background: rgba(56, 189, 248, 0.15); color: #38bdf8; border: 1px solid rgba(56, 189, 248, 0.4);">
+                🔍 Zmierz aktualne tło sieciowe teraz
+              </button>
+              <span id="tgTestResult" class="mono" style="font-size: 0.75rem; color: #94a3b8;">Kliknij, aby przetestować licznik ruchu interfejsu (próbka ~1.2s)</span>
+            </div>
+          </div>
+
+          <!-- Sekcja 6: Retencja danych -->
+          <div class="settings-group">
+            <h4 class="group-title">6. RETENCJA DANYCH I OCHRONA DYSKU</h4>
             <p class="field-hint" style="color: #94a3b8;">
               Baza danych SQLite przechowuje historię przez <strong>maksymalnie 14 dni</strong>. Starsze próbki są automatycznie usuwane w tle, a plik WAL jest obcinany (TRUNCATE), by nie zajmować niepotrzebnie miejsca na dysku.
             </p>

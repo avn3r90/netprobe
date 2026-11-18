@@ -1,4 +1,4 @@
-// NetProbe Cyber-Telemetry Engine v0.6.0
+// NetProbe Cyber-Telemetry Engine v0.7.0
 let currentRange = '24h';
 let pingChart = null;
 let lossChart = null;
@@ -173,6 +173,8 @@ function setupEventListeners() {
   document.getElementById('openSettingsBtn').addEventListener('click', openSettingsModal);
   document.getElementById('settingsForm').addEventListener('submit', saveSettings);
   document.getElementById('setNominalDown').addEventListener('input', updateCalcLivePreview);
+  const btnTestTG = document.getElementById('btnTestTrafficGuard');
+  if (btnTestTG) btnTestTG.addEventListener('click', testTrafficGuardLive);
 
   // Audit & PDF Export Buttons
   const runAuditBtn = document.getElementById('btnRunFullAudit');
@@ -1048,6 +1050,59 @@ function renderSpeedtestEngineComparison(tests) {
     }
   }
 
+  // Update Traffic Guard Badges on engine cards
+  const updateTgBadge = (elId, sample) => {
+    const el = document.getElementById(elId);
+    if (!el) return;
+    if (!sample) {
+      el.className = 'tg-badge tg-clear';
+      el.innerText = '🛡️ CISZA';
+      return;
+    }
+    const st = sample.traffic_guard_status || 'CLEAR';
+    const mbps = sample.background_traffic_mbps || 0;
+    if (st === 'BUSY') {
+      el.className = 'tg-badge tg-busy';
+      el.innerText = `⚠️ RUCH ${mbps.toFixed(1)}M`;
+      el.title = `Wykryto aktywność w tle (${mbps.toFixed(2)} Mbps) - wynik obciążony wg UKE`;
+    } else if (st === 'DISABLED') {
+      el.className = 'tg-badge tg-disabled';
+      el.innerText = '⚪ WYŁĄCZONY';
+      el.title = 'Strażnik tła sieciowego był wyłączony';
+    } else {
+      el.className = 'tg-badge tg-clear';
+      el.innerText = `🛡️ CISZA ${mbps > 0 ? `(${mbps.toFixed(1)}M)` : ''}`;
+      el.title = `Cisza w sieci lokalnej potwierdzona (${mbps.toFixed(2)} Mbps) - certyfikowany UKE`;
+    }
+  };
+
+  updateTgBadge('ooklaTGBadge', latestOokla);
+  updateTgBadge('cfTGBadge', latestCf);
+  updateTgBadge('fastTGBadge', latestFast);
+
+  // Update top modal traffic guard pill based on the newest available test
+  const newestTest = tests.length > 0 ? tests[tests.length - 1] : null;
+  const modalTgPill = document.getElementById('modalTrafficGuardPill');
+  if (modalTgPill) {
+    if (newestTest) {
+      const st = newestTest.traffic_guard_status || 'CLEAR';
+      const mbps = newestTest.background_traffic_mbps || 0;
+      if (st === 'BUSY') {
+        modalTgPill.className = 'tg-badge tg-busy';
+        modalTgPill.innerText = `⚠️ RUCH W TLE: ${mbps.toFixed(2)} Mbps (BRAK CISZY UKE)`;
+      } else if (st === 'DISABLED') {
+        modalTgPill.className = 'tg-badge tg-disabled';
+        modalTgPill.innerText = '⚪ STRAŻNIK CISZY: WYŁĄCZONY';
+      } else {
+        modalTgPill.className = 'tg-badge tg-clear';
+        modalTgPill.innerText = `🛡️ CISZA SIECIOWA: ${mbps.toFixed(2)} Mbps (UKE OK)`;
+      }
+    } else {
+      modalTgPill.className = 'tg-badge tg-clear';
+      modalTgPill.innerText = '🛡️ STRAŻNIK CISZY: AKTYWNY (UKE PRO)';
+    }
+  }
+
   // Peering Insight Analysis
   const insightBox = document.getElementById('peeringInsightBox');
   const insightText = document.getElementById('peeringInsightText');
@@ -1666,6 +1721,13 @@ function openSettingsModal(isFirstRun = false) {
     const speedEngine = document.getElementById('setSpeedtestEngine');
     if (speedEngine) speedEngine.value = s.speedtest_default_engine || 'ookla';
 
+    const tgEnabled = document.getElementById('setTrafficGuardEnabled');
+    if (tgEnabled) tgEnabled.value = (s.traffic_guard_enabled !== '0' ? '1' : '0');
+    const tgThresh = document.getElementById('setTrafficGuardThreshold');
+    if (tgThresh) tgThresh.value = s.traffic_guard_threshold_mbps || '2.0';
+    const tgMode = document.getElementById('setTrafficGuardMode');
+    if (tgMode) tgMode.value = s.traffic_guard_mode || 'warn';
+
     updateCalcLivePreview();
   }
   openModal('modalSettings');
@@ -1677,6 +1739,30 @@ function updateCalcLivePreview() {
   const time1GB = 1024.0 / realMBs;
   document.getElementById('calcPreviewText').innerText = 
     `Maksymalny transfer: ~${realMBs.toFixed(1)} MB/s (plik 1 GB w ~${formatSeconds(time1GB)})`;
+}
+
+async function testTrafficGuardLive() {
+  const resultEl = document.getElementById('tgTestResult');
+  const btn = document.getElementById('btnTestTrafficGuard');
+  if (!resultEl) return;
+  if (btn) btn.disabled = true;
+  resultEl.innerHTML = '<span class="pulse-blue" style="display:inline-block; width:8px; height:8px; border-radius:50%; margin-right:4px;"></span> Pomiar tła interfejsu w toku (~1.2s)...';
+
+  try {
+    const res = await fetch('/api/traffic-guard/check');
+    const data = await res.json();
+    if (data.status === 'CLEAR') {
+      resultEl.innerHTML = `<span class="tg-badge tg-clear">🛡️ CISZA: ${data.traffic_mbps.toFixed(2)} Mbps (próg: ${data.threshold_mbps.toFixed(1)} Mbps) - Gotowy do testu UKE</span>`;
+    } else if (data.status === 'BUSY') {
+      resultEl.innerHTML = `<span class="tg-badge tg-busy">⚠️ RUCH W TLE: ${data.traffic_mbps.toFixed(2)} Mbps > ${data.threshold_mbps.toFixed(1)} Mbps (Wykryto aktywność LAN/hosta)</span>`;
+    } else {
+      resultEl.innerHTML = `<span class="tg-badge tg-disabled">⚪ ${data.message || 'Strażnik wyłączony'}</span>`;
+    }
+  } catch (err) {
+    resultEl.innerHTML = `<span style="color:#f87171;">Błąd testu Traffic Guard: ${err.message}</span>`;
+  } finally {
+    if (btn) btn.disabled = false;
+  }
 }
 
 async function saveSettings(e) {
@@ -1696,6 +1782,9 @@ async function saveSettings(e) {
     speed_threshold_percent: document.getElementById('setSpeedThreshold').value,
     speedtest_default_engine: (document.getElementById('setSpeedtestEngine') ? document.getElementById('setSpeedtestEngine').value : 'ookla') || 'ookla',
     outage_threshold_min: (document.getElementById('setOutageThresholdMin') ? document.getElementById('setOutageThresholdMin').value : '1') || '1',
+    traffic_guard_enabled: (document.getElementById('setTrafficGuardEnabled') ? document.getElementById('setTrafficGuardEnabled').value : '1') || '1',
+    traffic_guard_threshold_mbps: (document.getElementById('setTrafficGuardThreshold') ? document.getElementById('setTrafficGuardThreshold').value : '2.0') || '2.0',
+    traffic_guard_mode: (document.getElementById('setTrafficGuardMode') ? document.getElementById('setTrafficGuardMode').value : 'warn') || 'warn',
     mtr_default_target: (document.getElementById('setMtrTarget') ? document.getElementById('setMtrTarget').value.trim() : '8.8.8.8') || '8.8.8.8',
     auto_mtr_mode: (document.getElementById('setAutoMtrMode') ? document.getElementById('setAutoMtrMode').value : 'failed') || 'failed',
     is_configured: '1',
