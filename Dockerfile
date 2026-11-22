@@ -37,6 +37,7 @@ RUN mkdir -p /data
 # Default environment variables
 ENV PORT=44555 \
     DATA_DIR=/data \
+    GOMEMLIMIT=800MiB \
     ROUTER_IP="" \
     PING_INTERVAL_SEC=10 \
     DNS_INTERVAL_SEC=60 \

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"time"
 
@@ -16,6 +17,33 @@ type HTTPResult struct {
 	DurationMs float64
 	Success    bool
 	Error      string
+}
+
+// Shared connection-pooled HTTP transport and client to prevent goroutine and socket leaks
+var sharedHTTPTransport = &http.Transport{
+	Proxy: http.ProxyFromEnvironment,
+	DialContext: (&net.Dialer{
+		Timeout:   5 * time.Second,
+		KeepAlive: 30 * time.Second,
+	}).DialContext,
+	ForceAttemptHTTP2:     true,
+	MaxIdleConns:          20,
+	MaxIdleConnsPerHost:   5,
+	IdleConnTimeout:       30 * time.Second,
+	TLSHandshakeTimeout:   5 * time.Second,
+	ResponseHeaderTimeout: 5 * time.Second,
+	ExpectContinueTimeout: 1 * time.Second,
+}
+
+var sharedHTTPClient = &http.Client{
+	Transport: sharedHTTPTransport,
+	Timeout:   10 * time.Second,
+	CheckRedirect: func(req *http.Request, via []*http.Request) error {
+		if len(via) >= 5 {
+			return http.ErrUseLastResponse
+		}
+		return nil
+	},
 }
 
 func RunHTTPCheck(targetURL string, timeout time.Duration) HTTPResult {
@@ -34,17 +62,7 @@ func RunHTTPCheck(targetURL string, timeout time.Duration) HTTPResult {
 	}
 	req.Header.Set("User-Agent", "NetProbe/1.0 (+network-health-monitor)")
 
-	client := &http.Client{
-		Timeout: timeout,
-		CheckRedirect: func(req *http.Request, via []*http.Request) error {
-			if len(via) >= 5 {
-				return http.ErrUseLastResponse
-			}
-			return nil
-		},
-	}
-
-	resp, err := client.Do(req)
+	resp, err := sharedHTTPClient.Do(req)
 	duration := time.Since(start)
 	res.DurationMs = float64(duration.Microseconds()) / 1000.0
 
@@ -53,9 +71,10 @@ func RunHTTPCheck(targetURL string, timeout time.Duration) HTTPResult {
 		res.Error = err.Error()
 		return res
 	}
-	// Drain response body immediately to discard to ensure no disk or memory leak
-	_, _ = io.Copy(io.Discard, resp.Body)
-	defer resp.Body.Close()
+
+	// Always ensure body is drained up to 64KB and closed immediately to reuse TCP connection
+	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 64*1024))
+	_ = resp.Body.Close()
 
 	res.StatusCode = resp.StatusCode
 	res.Success = (resp.StatusCode >= 200 && resp.StatusCode < 400)

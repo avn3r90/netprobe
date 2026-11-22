@@ -244,11 +244,16 @@ func NewStore(dataDir string) (*Store, error) {
 	}
 
 	dbPath := filepath.Join(dataDir, "netprobe.db")
-	dsn := fmt.Sprintf("file:%s?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)", dbPath)
+	dsn := fmt.Sprintf("file:%s?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)&_pragma=cache_size(-2000)", dbPath)
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		return nil, fmt.Errorf("failed to open sqlite: %w", err)
 	}
+
+	// Bounded connection pooling for memory containment
+	db.SetMaxOpenConns(5)
+	db.SetMaxIdleConns(3)
+	db.SetConnMaxLifetime(10 * time.Minute)
 
 	store := &Store{db: db}
 	if err := store.initSchema(); err != nil {
@@ -260,7 +265,20 @@ func NewStore(dataDir string) (*Store, error) {
 }
 
 func (s *Store) Close() error {
+	_ = s.FlushAndTruncateWAL()
 	return s.db.Close()
+}
+
+// CheckpointWAL triggers a passive SQLite WAL checkpoint to release disk/memory journal.
+func (s *Store) CheckpointWAL() error {
+	_, err := s.db.Exec("PRAGMA wal_checkpoint(PASSIVE)")
+	return err
+}
+
+// FlushAndTruncateWAL flushes and truncates WAL journal completely.
+func (s *Store) FlushAndTruncateWAL() error {
+	_, err := s.db.Exec("PRAGMA wal_checkpoint(TRUNCATE)")
+	return err
 }
 
 func (s *Store) Ping() error {
@@ -790,15 +808,68 @@ func (s *Store) GetSummaryStats(since time.Time) (SummaryStats, error) {
 
 func (s *Store) GetPingSeries(since time.Time) ([]SeriesPoint, error) {
 	sinceStr := since.Format(time.RFC3339)
-	// Query recent samples - exclude internal audit samples to maintain continuous telemetry
-	query := `SELECT timestamp, target_type, target, rtt_min, rtt_avg, rtt_max,
-		CASE WHEN rtt_p50 > 0 THEN rtt_p50 ELSE rtt_avg END,
-		CASE WHEN rtt_p95 > 0 THEN rtt_p95 ELSE rtt_max END,
-		packet_loss, jitter 
-		FROM ping_samples 
-		WHERE timestamp >= ? AND target_type != 'audit'
-		ORDER BY timestamp ASC`
-	rows, err := s.db.Query(query, sinceStr)
+	duration := time.Since(since)
+
+	// For very short intervals (<= 15 minutes), return raw samples with bound
+	if duration <= 15*time.Minute {
+		query := `SELECT timestamp, target_type, target, rtt_min, rtt_avg, rtt_max,
+			CASE WHEN rtt_p50 > 0 THEN rtt_p50 ELSE rtt_avg END,
+			CASE WHEN rtt_p95 > 0 THEN rtt_p95 ELSE rtt_max END,
+			packet_loss, jitter 
+			FROM ping_samples 
+			WHERE timestamp >= ? AND target_type != 'audit'
+			ORDER BY timestamp ASC
+			LIMIT 500`
+		rows, err := s.db.Query(query, sinceStr)
+		if err != nil {
+			return nil, err
+		}
+		defer rows.Close()
+
+		var points []SeriesPoint
+		for rows.Next() {
+			var p SeriesPoint
+			if err := rows.Scan(&p.Timestamp, &p.TargetType, &p.Target, &p.RttMin, &p.AvgRtt, &p.RttMax, &p.RttP50, &p.RttP95, &p.PacketLoss, &p.Jitter); err != nil {
+				continue
+			}
+			points = append(points, p)
+		}
+		return points, nil
+	}
+
+	// For ranges > 15m, aggregate into downsampled buckets to eliminate memory spikes
+	bucketSeconds := 30
+	switch {
+	case duration <= 1*time.Hour:
+		bucketSeconds = 30
+	case duration <= 6*time.Hour:
+		bucketSeconds = 120
+	case duration <= 24*time.Hour:
+		bucketSeconds = 300
+	case duration <= 7*24*time.Hour:
+		bucketSeconds = 1800
+	default:
+		bucketSeconds = 7200
+	}
+
+	query := `SELECT 
+		strftime('%Y-%m-%dT%H:%M:%SZ', (strftime('%s', timestamp) / ?) * ?, 'unixepoch') AS bucket_time,
+		target_type,
+		target,
+		MIN(rtt_min) AS rtt_min,
+		AVG(rtt_avg) AS avg_rtt,
+		MAX(rtt_max) AS rtt_max,
+		AVG(CASE WHEN rtt_p50 > 0 THEN rtt_p50 ELSE rtt_avg END) AS rtt_p50,
+		MAX(CASE WHEN rtt_p95 > 0 THEN rtt_p95 ELSE rtt_max END) AS rtt_p95,
+		AVG(packet_loss) AS packet_loss,
+		AVG(jitter) AS jitter
+	FROM ping_samples
+	WHERE timestamp >= ? AND target_type != 'audit'
+	GROUP BY (strftime('%s', timestamp) / ?), target
+	ORDER BY bucket_time ASC
+	LIMIT 1500`
+
+	rows, err := s.db.Query(query, bucketSeconds, bucketSeconds, sinceStr, bucketSeconds)
 	if err != nil {
 		return nil, err
 	}
@@ -818,7 +889,7 @@ func (s *Store) GetPingSeries(since time.Time) ([]SeriesPoint, error) {
 func (s *Store) GetSpeedtestHistory(since time.Time) ([]SpeedtestSample, error) {
 	sinceStr := since.Format(time.RFC3339)
 	query := `SELECT id, timestamp, server_id, server_name, server_sponsor, server_distance, latency_ms, download_mbps, upload_mbps, COALESCE(provider, 'ookla'), COALESCE(traffic_guard_status, 'CLEAR'), COALESCE(background_traffic_mbps, 0)
-		FROM speedtest_samples WHERE timestamp >= ? ORDER BY timestamp ASC`
+		FROM speedtest_samples WHERE timestamp >= ? ORDER BY timestamp ASC LIMIT 200`
 	rows, err := s.db.Query(query, sinceStr)
 	if err != nil {
 		return nil, err

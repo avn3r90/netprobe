@@ -3,6 +3,24 @@
 Wszystkie istotne zmiany w projekcie NetProbe są dokumentowane w tym pliku.
 Format bazuje na [Keep a Changelog](https://keepachangelog.com/pl/1.0.0/), a wersjonowanie na [Semantic Versioning](https://semver.org/).
 
+## [0.8.0] - 2026-11-22
+
+### Dodano
+- **Architektura Bounded Memory & Ograniczone Struktury Danych:**
+  - Wprowadzenie w pamięci RAM bufora pierścieniowego `PingRingBuffer` o stałym rozmiarze (okno ostatnich 15 minut / max 1000 próbek) z automatycznym wygaszaniem najstarszych wpisów.
+  - Zastąpienie surowych zrzutów próbek agregacją kubełkową (downsampling SQL) w zapytaniach telemetrycznych (`GetPingSeries`), redukujące alokacje sterty Go i rozmiar przesyłanych struktur z ponad 100 MB do poniżej 100 KB.
+  - Ograniczenie puli połączeń SQLite (`SetMaxOpenConns`, `SetMaxIdleConns`, cache page size) oraz okresowe checkpointowanie dziennika WAL.
+- **Wątek Nadzorczy Samoobrony Procesu (Memory Watchdog):**
+  - Ciągłe monitorowanie zużycia RAM kontenera i procesu co 3 sekundy (odczyt natywny Linux cgroup v2 `memory.current`, cgroup v1 lub RSS/Go runtime).
+  - Próg ostrzegawczy (>= 70%): aktywacja mechanizmu samoobrony (load-shedding), redukcja buforów, checkpoint bazy SQLite, wstrzymanie ciężkich zadań pomiarowych oraz natychmiastowy zwrot pamięci do systemu operacyjnego (`runtime.GC()` i `debug.FreeOSMemory()`).
+  - Próg krytyczny (>= 90%): kontrolowany restart procesu z kodem `exit 42` po bezpiecznym zrzuceniu i zamknięciu bazy, co umożliwia Dockerowi natychmiastowy czysty restart bez twardego OOM killera i bez destabilizacji pozostałych kontenerów na hoście.
+- **Ograniczona Współbieżność i Pule Workerów (Semafory):**
+  - Zastąpienie nieograniczonego uruchamiania goroutine semaforami workerów: pinger (max 4), testy DNS (max 3), testy HTTP (max 2).
+  - Wyeliminowanie wycieków połączeń: współdzielony `http.Client` ze stałą pulą połączeń keep-alive oraz obowiązkowe zrzucanie/drenowanie ciał odpowiedzi HTTP przed zamknięciem gniazd.
+- **Wewnętrzny Limit Pamięci Runtime (GOMEMLIMIT) i Ograniczenia Kontenera:**
+  - Konfiguracja `GOMEMLIMIT=800MiB` (~80% limitu kontenera) w kodzie aplikacji, pliku Dockerfile oraz `docker-compose.yml`, zmuszająca odśmiecacz GC do agresywnego działania przed interwencją jądra.
+  - Wprowadzenie w `docker-compose.yml` limitów `mem_limit: 1024m`, `memswap_limit: 1024m` oraz `pids_limit: 100`.
+
 ## [0.7.0] - 2026-11-18
 
 ### Dodano

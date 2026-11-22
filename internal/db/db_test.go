@@ -111,3 +111,59 @@ func TestIncidentLifecycleAndOptionA(t *testing.T) {
 	}
 	_ = id1
 }
+
+func TestBoundedPingSeriesAndDownsampling(t *testing.T) {
+	tmpDir, err := os.MkdirTemp("", "netprobe_series_test_*")
+	if err != nil {
+		t.Fatalf("failed to create temp dir: %v", err)
+	}
+	defer os.RemoveAll(tmpDir)
+
+	dbPath := filepath.Join(tmpDir, "test.db")
+	store, err := NewStore(dbPath)
+	if err != nil {
+		t.Fatalf("NewStore failed: %v", err)
+	}
+	defer store.Close()
+
+	now := time.Now()
+	// Insert 30 samples spaced across 1 hour
+	for i := 0; i < 30; i++ {
+		ts := now.Add(-time.Duration(60-i*2) * time.Minute)
+		_ = store.SavePingSample(PingSample{
+			Timestamp:  ts,
+			Target:     "8.8.8.8",
+			TargetType: "dns",
+			RttMin:     10.0 + float64(i%5),
+			RttAvg:     15.0 + float64(i%5),
+			RttMax:     25.0 + float64(i%5),
+			RttP50:     15.0,
+			RttP95:     22.0,
+			Jitter:     1.5,
+			PacketLoss: 0,
+			Success:    true,
+		})
+	}
+
+	// 1. Query for range > 15m (should use downsampling)
+	points, err := store.GetPingSeries(now.Add(-2 * time.Hour))
+	if err != nil {
+		t.Fatalf("GetPingSeries downsampled failed: %v", err)
+	}
+	if len(points) == 0 {
+		t.Fatalf("expected points from downsampling, got 0")
+	}
+	t.Logf("Downsampled points count: %d", len(points))
+
+	// 2. Query for range <= 15m
+	pointsRecent, err := store.GetPingSeries(now.Add(-10 * time.Minute))
+	if err != nil {
+		t.Fatalf("GetPingSeries recent failed: %v", err)
+	}
+	t.Logf("Recent raw points count: %d", len(pointsRecent))
+
+	// 3. Test CheckpointWAL
+	if err := store.CheckpointWAL(); err != nil {
+		t.Fatalf("CheckpointWAL failed: %v", err)
+	}
+}

@@ -37,6 +37,7 @@ func RunPing(target string, targetType string, count int, timeout time.Duration)
 		res.Error = err
 		return res
 	}
+	defer pinger.Stop()
 
 	pinger.Count = count
 	pinger.Interval = 100 * time.Millisecond

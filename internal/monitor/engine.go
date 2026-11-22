@@ -14,6 +14,7 @@ import (
 	"netprobe/internal/config"
 	"netprobe/internal/db"
 	"netprobe/internal/geo"
+	"netprobe/internal/system"
 )
 
 type Engine struct {
@@ -23,6 +24,8 @@ type Engine struct {
 	speedTest   *SpeedtestRunner
 	mtrSvc      *MTRService
 	bufferbloat *BufferbloatRunner
+	ringBuffer  *PingRingBuffer
+	watchdog    *system.Watchdog
 
 	ctx    context.Context
 	cancel context.CancelFunc
@@ -47,9 +50,33 @@ func NewEngine(cfg *config.Config, store *db.Store, geoSvc *geo.Service) *Engine
 		speedTest:   NewSpeedtestRunner(),
 		mtrSvc:      NewMTRService(),
 		bufferbloat: NewBufferbloatRunner(),
+		ringBuffer:  NewPingRingBuffer(1000, 15*time.Minute),
 		ctx:         ctx,
 		cancel:      cancel,
 	}
+}
+
+// SetWatchdog associates the memory self-defense watchdog with the engine.
+func (e *Engine) SetWatchdog(wd *system.Watchdog) {
+	e.watchdog = wd
+	if wd != nil {
+		wd.RegisterWarningHook(func() {
+			if e.ringBuffer != nil {
+				e.ringBuffer.Truncate()
+			}
+			if e.store != nil {
+				_ = e.store.CheckpointWAL()
+			}
+		})
+	}
+}
+
+func (e *Engine) GetRingBuffer() *PingRingBuffer {
+	return e.ringBuffer
+}
+
+func (e *Engine) GetWatchdog() *system.Watchdog {
+	return e.watchdog
 }
 
 func (e *Engine) Start() {
@@ -117,6 +144,10 @@ func (e *Engine) CheckTrafficSilence() (*TrafficGuardResult, error) {
 }
 
 func (e *Engine) TriggerSpeedtest(engine string) (*db.SpeedtestSample, error) {
+	if e.watchdog != nil && e.watchdog.IsHighPressure() {
+		return nil, fmt.Errorf("serwer znajduje się pod wysokim obciążeniem pamięci RAM (samoobrona aktywna, load-shedding); pomiar przepustowości odrzucony")
+	}
+
 	if engine == "" {
 		engine = e.store.GetSetting("speedtest_default_engine", "ookla")
 	}
@@ -170,6 +201,10 @@ func (e *Engine) TriggerSpeedtest(engine string) (*db.SpeedtestSample, error) {
 }
 
 func (e *Engine) TriggerSpeedtestMulti(engine string) ([]*db.SpeedtestSample, error) {
+	if e.watchdog != nil && e.watchdog.IsHighPressure() {
+		return nil, fmt.Errorf("serwer znajduje się pod wysokim obciążeniem pamięci RAM (samoobrona aktywna, load-shedding); pomiar przepustowości odrzucony")
+	}
+
 	if engine == "" {
 		engine = e.store.GetSetting("speedtest_default_engine", "ookla")
 	}
@@ -339,8 +374,8 @@ func (e *Engine) GetNextAutoMTRTarget(preferred string) string {
 	}
 
 	e.recentAutoMTRTargets = append(e.recentAutoMTRTargets, selected)
-	if len(e.recentAutoMTRTargets) > 20 {
-		e.recentAutoMTRTargets = e.recentAutoMTRTargets[len(e.recentAutoMTRTargets)-20:]
+	if len(e.recentAutoMTRTargets) > 10 {
+		e.recentAutoMTRTargets = e.recentAutoMTRTargets[len(e.recentAutoMTRTargets)-10:]
 	}
 
 	log.Printf("[MTR-ROTATION] Wybrano zrotowany cel automatycznego MTR: %s (Ostatnie 3 wykluczone: %v)", selected, recentLast3)
@@ -352,6 +387,10 @@ func (e *Engine) IsSpeedtestRunning() bool {
 }
 
 func (e *Engine) TriggerBufferbloat(pingTarget string) (*db.BufferbloatSample, error) {
+	if e.watchdog != nil && e.watchdog.IsHighPressure() {
+		return nil, fmt.Errorf("serwer znajduje się pod wysokim obciążeniem pamięci RAM (samoobrona aktywna, load-shedding); test Bufferbloat odrzucony")
+	}
+
 	if pingTarget == "" {
 		pingTarget = "8.8.8.8"
 	}
@@ -527,14 +566,36 @@ func (e *Engine) executePingCycle() {
 		return
 	}
 
+	// Memory Self-Defense: Load-shedding under memory pressure
+	pingCount := 5
+	pingTimeout := 2000 * time.Millisecond
+	if e.watchdog != nil && e.watchdog.IsHighPressure() {
+		var vitalTargets []targetInfo
+		for _, t := range targets {
+			if t.TargetType == "router" || t.Target == "8.8.8.8" {
+				vitalTargets = append(vitalTargets, t)
+			}
+		}
+		if len(vitalTargets) > 0 {
+			targets = vitalTargets
+		}
+		pingCount = 3
+		pingTimeout = 1500 * time.Millisecond
+	}
+
 	var wg sync.WaitGroup
 	results := make([]PingResult, len(targets))
+
+	// Bounded concurrency: worker semaphore limiting simultaneous ping probes to 4
+	pingSem := make(chan struct{}, 4)
 
 	for i, t := range targets {
 		wg.Add(1)
 		go func(idx int, target targetInfo) {
 			defer wg.Done()
-			results[idx] = RunPing(target.Target, target.TargetType, 6, 2500*time.Millisecond)
+			pingSem <- struct{}{}
+			defer func() { <-pingSem }()
+			results[idx] = RunPing(target.Target, target.TargetType, pingCount, pingTimeout)
 		}(i, t)
 	}
 	wg.Wait()
@@ -546,7 +607,13 @@ func (e *Engine) executePingCycle() {
 		res := &results[i]
 		sample := res.ToSample()
 		sample.Timestamp = cycleTime
+
+		// Store in SQLite and in-memory Ring Buffer
 		_ = e.store.SavePingSample(sample)
+		if e.ringBuffer != nil {
+			e.ringBuffer.Add(sample)
+		}
+
 		if res.TargetType == "router" {
 			routerResult = res
 		}
@@ -723,11 +790,19 @@ func (e *Engine) runDNSLoop() {
 	domains := []string{"google.com", "wp.pl", "github.com"}
 	resolvers := []string{"system", "8.8.8.8", "9.9.9.9", "208.67.222.222", "94.140.14.14"}
 
+	// Bounded semaphore limiting concurrent DNS checks to 3
+	dnsSem := make(chan struct{}, 3)
+
 	for {
 		select {
 		case <-e.ctx.Done():
 			return
 		case <-ticker.C:
+			// If under memory pressure, throttle non-essential probes
+			if e.watchdog != nil && e.watchdog.IsHighPressure() {
+				continue
+			}
+
 			activeDomains := append([]string{}, domains...)
 			if customTargets, err := e.store.GetCustomTargets(); err == nil {
 				for _, ct := range customTargets {
@@ -737,12 +812,21 @@ func (e *Engine) runDNSLoop() {
 				}
 			}
 
+			var dnsWg sync.WaitGroup
 			for _, domain := range activeDomains {
 				for _, res := range resolvers {
-					r := RunDNSCheck(domain, res)
-					_ = e.store.SaveDNSSample(r.ToSample())
+					dnsWg.Add(1)
+					go func(d, r string) {
+						defer dnsWg.Done()
+						dnsSem <- struct{}{}
+						defer func() { <-dnsSem }()
+
+						checkRes := RunDNSCheck(d, r)
+						_ = e.store.SaveDNSSample(checkRes.ToSample())
+					}(domain, res)
 				}
 			}
+			dnsWg.Wait()
 		}
 	}
 }
@@ -757,15 +841,32 @@ func (e *Engine) runHTTPLoop() {
 		"https://wp.pl",
 	}
 
+	// Bounded semaphore limiting concurrent HTTP checks to 2
+	httpSem := make(chan struct{}, 2)
+
 	for {
 		select {
 		case <-e.ctx.Done():
 			return
 		case <-ticker.C:
-			for _, u := range urls {
-				res := RunHTTPCheck(u, 5*time.Second)
-				_ = e.store.SaveHTTPSample(res.ToSample())
+			// If under memory pressure, throttle HTTP checks
+			if e.watchdog != nil && e.watchdog.IsHighPressure() {
+				continue
 			}
+
+			var httpWg sync.WaitGroup
+			for _, u := range urls {
+				httpWg.Add(1)
+				go func(targetURL string) {
+					defer httpWg.Done()
+					httpSem <- struct{}{}
+					defer func() { <-httpSem }()
+
+					res := RunHTTPCheck(targetURL, 5*time.Second)
+					_ = e.store.SaveHTTPSample(res.ToSample())
+				}(u)
+			}
+			httpWg.Wait()
 		}
 	}
 }
@@ -779,6 +880,11 @@ func (e *Engine) runSpeedtestLoop() {
 		case <-e.ctx.Done():
 			return
 		case <-ticker.C:
+			if e.watchdog != nil && e.watchdog.IsHighPressure() {
+				log.Println("[ENGINE] Cykliczny Speedtest pominięty: system pod podwyższonym zużyciem RAM (load-shedding)")
+				continue
+			}
+
 			defEngine := e.store.GetSetting("speedtest_default_engine", "ookla")
 			_, err := e.TriggerSpeedtest(defEngine)
 			if err != nil {
@@ -849,6 +955,10 @@ func (e *Engine) GetAuditProgress() AuditProgressStatus {
 }
 
 func (e *Engine) RunFullAuditCycle(reason string) (*db.AuditRun, error) {
+	if e.watchdog != nil && e.watchdog.IsHighPressure() {
+		return nil, fmt.Errorf("serwer znajduje się pod wysokim obciążeniem pamięci RAM (samoobrona aktywna, load-shedding); pełny audyt wstrzymany")
+	}
+
 	e.auditMu.Lock()
 	if e.auditProgress.IsRunning {
 		e.auditMu.Unlock()

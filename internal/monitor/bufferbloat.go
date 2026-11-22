@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"log"
 	"math"
+	"runtime"
+	"runtime/debug"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -37,6 +39,12 @@ func (r *BufferbloatRunner) Run(pingTarget string) (*db.BufferbloatSample, error
 
 	r.mu.Lock()
 	defer r.mu.Unlock()
+
+	defer func() {
+		cleanSpeedtestTemp()
+		runtime.GC()
+		debug.FreeOSMemory()
+	}()
 
 	if pingTarget == "" {
 		pingTarget = "8.8.8.8"

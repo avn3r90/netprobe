@@ -84,6 +84,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /api/settings", s.handleSaveSettings)
 	s.mux.HandleFunc("GET /health", s.handleHealth)
 	s.mux.HandleFunc("GET /api/health", s.handleHealth)
+	s.mux.HandleFunc("GET /api/system/memory", s.handleSystemMemory)
 
 	// Static assets
 	sub, err := fs.Sub(staticFS, "static")
@@ -121,8 +122,8 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 		status = activeInc.IncidentType
 	}
 
-	writeJSON(w, http.StatusOK, map[string]interface{}{
-		"version":             "0.7.0",
+	statusData := map[string]interface{}{
+		"version":             "0.8.0",
 		"status":              status,
 		"active_incident":     activeInc,
 		"geo":                 geoInfo,
@@ -132,7 +133,13 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 		"audit_running":       s.engine.IsAuditRunning(),
 		"ping_interval_sec":   sampling.CurrentIntervalSec,
 		"sampling":            sampling,
-	})
+	}
+
+	if wd := s.engine.GetWatchdog(); wd != nil {
+		statusData["memory_watchdog"] = wd.GetStatus()
+	}
+
+	writeJSON(w, http.StatusOK, statusData)
 }
 
 func (s *Server) handleSummary(w http.ResponseWriter, r *http.Request) {
@@ -670,9 +677,20 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, statusCode, map[string]interface{}{
 		"status":         statusStr,
 		"database":       dbStatus,
-		"version":        "0.7.0",
+		"version":        "0.8.0",
 		"uptime_seconds": uptimeSec,
 		"timestamp":      time.Now().Format(time.RFC3339),
+	})
+}
+
+func (s *Server) handleSystemMemory(w http.ResponseWriter, r *http.Request) {
+	if wd := s.engine.GetWatchdog(); wd != nil {
+		writeJSON(w, http.StatusOK, wd.GetStatus())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]interface{}{
+		"is_active": false,
+		"message":   "Wątek nadzorczy pamięci RAM nie został zainicjowany",
 	})
 }
 

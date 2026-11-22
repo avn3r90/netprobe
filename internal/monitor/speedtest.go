@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"runtime/debug"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -58,6 +59,7 @@ func (r *SpeedtestRunner) Run(engine string, customServerID string) (*db.Speedte
 	defer func() {
 		cleanSpeedtestTemp()
 		runtime.GC()
+		debug.FreeOSMemory()
 	}()
 
 	engine = strings.ToLower(strings.TrimSpace(engine))
@@ -86,6 +88,7 @@ func (r *SpeedtestRunner) RunAll() ([]*db.SpeedtestSample, error) {
 	defer func() {
 		cleanSpeedtestTemp()
 		runtime.GC()
+		debug.FreeOSMemory()
 	}()
 
 	var results []*db.SpeedtestSample
@@ -225,6 +228,7 @@ func (r *SpeedtestRunner) runCloudflare() (*db.SpeedtestSample, error) {
 		if asn == "" {
 			asn = resp.Header.Get("asn")
 		}
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 1024))
 		_ = resp.Body.Close()
 	}
 
@@ -424,6 +428,7 @@ func (r *SpeedtestRunner) runFastCom() (*db.SpeedtestSample, error) {
 		if err != nil {
 			continue
 		}
+		_, _ = io.Copy(io.Discard, io.LimitReader(probeResp.Body, 1024))
 		_ = probeResp.Body.Close()
 		rtt := float64(time.Since(start).Microseconds()) / 1000.0
 		pingLatencies = append(pingLatencies, rtt)
