@@ -18,8 +18,8 @@ Format bazuje na [Keep a Changelog](https://keepachangelog.com/pl/1.0.0/), a wer
   - Zastąpienie nieograniczonego uruchamiania goroutine semaforami workerów: pinger (max 4), testy DNS (max 3), testy HTTP (max 2).
   - Wyeliminowanie wycieków połączeń: współdzielony `http.Client` ze stałą pulą połączeń keep-alive oraz obowiązkowe zrzucanie/drenowanie ciał odpowiedzi HTTP przed zamknięciem gniazd.
 - **Wewnętrzny Limit Pamięci Runtime (GOMEMLIMIT) i Ograniczenia Kontenera:**
-  - Konfiguracja `GOMEMLIMIT=800MiB` (~80% limitu kontenera) w kodzie aplikacji, pliku Dockerfile oraz `docker-compose.yml`, zmuszająca odśmiecacz GC do agresywnego działania przed interwencją jądra.
-  - Wprowadzenie w `docker-compose.yml` limitów `mem_limit: 1024m`, `memswap_limit: 1024m` oraz `pids_limit: 100`.
+  - Konfiguracja `GOMEMLIMIT=800MiB` (~80% limitu kontenera) oraz `GOGC=100` w kodzie aplikacji, pliku Dockerfile oraz `docker-compose.yml`, zmuszająca odśmiecacz GC do agresywnego działania przed interwencją jądra.
+  - Wprowadzenie w `docker-compose.yml` limitów `mem_limit: 1g`, `memswap_limit: 1g` (całkowita blokada ucieczki do swapu dyskowego) oraz `pids_limit: 100`.
 
 ## [0.7.0] - 2026-11-18
 

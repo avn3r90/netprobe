@@ -27,9 +27,12 @@ func main() {
 	// This forces Go GC to be aggressive before container OOM killer triggers.
 	if os.Getenv("GOMEMLIMIT") == "" {
 		debug.SetMemoryLimit(800 * 1024 * 1024)
-		log.Println("[RUNTIME] GOMEMLIMIT auto-configured to 800 MiB (80% of 1024 MiB container limit)")
+		log.Println("[RUNTIME] GOMEMLIMIT auto-configured to 800 MiB (80% of 1GB container limit)")
 	} else {
 		log.Printf("[RUNTIME] GOMEMLIMIT active from environment: %s\n", os.Getenv("GOMEMLIMIT"))
+	}
+	if gogc := os.Getenv("GOGC"); gogc != "" {
+		log.Printf("[RUNTIME] GOGC active from environment: %s\n", gogc)
 	}
 
 	cfg := config.Load()

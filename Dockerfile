@@ -38,6 +38,7 @@ RUN mkdir -p /data
 ENV PORT=44555 \
     DATA_DIR=/data \
     GOMEMLIMIT=800MiB \
+    GOGC=100 \
     ROUTER_IP="" \
     PING_INTERVAL_SEC=10 \
     DNS_INTERVAL_SEC=60 \

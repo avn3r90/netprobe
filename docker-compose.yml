@@ -14,8 +14,9 @@ services:
       - ./data:/data
     environment:
       - PORT=44555
-      # Limit pamięci runtime Go (80% z 1024MB limitu kontenera) - wymusza agresywne sprzątanie GC
+      # Limit pamięci runtime Go (80% z 1GB limitu kontenera) oraz wskaźnik GC
       - GOMEMLIMIT=800MiB
+      - GOGC=100
       # Adres IP Twojego routera domowego (np. 192.168.1.1 lub 192.168.50.1)
       - ROUTER_IP=192.168.50.1
       # Interwał próbkowania pingu (w sekundach)
@@ -30,13 +31,14 @@ services:
       # Strefa czasowa dla wykresów i logów
       - TZ=Europe/Warsaw
     # Twarde limity zasobów chroniące hosta i inne kontenery przed wyczerpaniem RAM (OOM)
-    mem_limit: 1024m
-    memswap_limit: 1024m
+    # memswap_limit równy mem_limit całkowicie blokuje ucieczkę do swapu dyskowego
+    mem_limit: 1g
+    memswap_limit: 1g
     pids_limit: 100
     deploy:
       resources:
         limits:
-          memory: 1024M
+          memory: 1G
           pids: 100
     # Uprawnienia do wysyłania surowych pakietów ICMP i diagnostyki MTR
     cap_add:
