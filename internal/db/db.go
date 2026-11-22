@@ -265,6 +265,7 @@ func NewStore(dataDir string) (*Store, error) {
 }
 
 func (s *Store) Close() error {
+	_, _ = s.db.Exec("PRAGMA optimize")
 	_ = s.FlushAndTruncateWAL()
 	return s.db.Close()
 }
@@ -1026,6 +1027,17 @@ func (s *Store) CleanupOldData(days int) error {
 	_, _ = s.db.Exec(`DELETE FROM speedtest_samples WHERE timestamp < ?`, cutoff)
 	_, _ = s.db.Exec(`DELETE FROM bufferbloat_samples WHERE timestamp < ?`, cutoff)
 	_, _ = s.db.Exec(`DELETE FROM audit_runs WHERE timestamp < ?`, cutoff)
+
+	// Check if freelist has accumulated excessive deleted pages (> 2500 pages = ~10MB)
+	var freePages int
+	if err := s.db.QueryRow("PRAGMA freelist_count").Scan(&freePages); err == nil && freePages > 2500 {
+		// Run VACUUM to reclaim physical disk space back to the host filesystem
+		_, _ = s.db.Exec("VACUUM")
+	}
+
+	// Run SQLite query planner optimization
+	_, _ = s.db.Exec("PRAGMA optimize")
+
 	// Truncate SQLite WAL file immediately to prevent disk usage growth
 	_, _ = s.db.Exec(`PRAGMA wal_checkpoint(TRUNCATE)`)
 	return nil
