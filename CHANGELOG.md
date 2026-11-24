@@ -3,6 +3,22 @@
 Wszystkie istotne zmiany w projekcie NetProbe są dokumentowane w tym pliku.
 Format bazuje na [Keep a Changelog](https://keepachangelog.com/pl/1.0.0/), a wersjonowanie na [Semantic Versioning](https://semver.org/).
 
+## [0.8.1] - 2026-11-24
+
+### Naprawiono
+- **Rozliczanie pamięci cgroups w wątku nadzorczym (Watchdog):**
+  - Wyeliminowanie fałszywych alarmów podwyższonego zużycia RAM kontenera (spowodowanych przez jądro linuksowe buforujące odczyty/zapisy SQLite w `inactive_file` page cache).
+  - Wdrożenie algorytmu zgodnego z `docker stats`: odejmowanie zwalnialnej pamięci podręcznej plików `inactive_file` (cgroup v2) oraz `total_inactive_file` (cgroup v1) od sumarycznego licznika `memory.current`.
+  - Zagwarantowanie ochrony przed fałszywym odrzucaniem testów przepustowości (`load-shedding`) i blokowaniem cykli DNS/HTTP po kilku dniach ciągłej pracy kontenera.
+- **Inicjalne sondowanie i kaskadowy fallback silników Speedtest:**
+  - Natychmiastowe uruchomienie pierwszego cyklu odpytywania resolverów DNS oraz testów HTTP zaraz po starcie procesu (eliminacja początkowego wskazania `RESOLV DNS: 0.0 ms`).
+  - Automatyczne wyzwolenie wstępnego testu przepustowości po 20 sekundach od startu aplikacji, jeśli w bazie brakuje próbek w oknie interwału (użytkownik nie musi czekać 4 godzin na pierwsze zapełnienie wykresu).
+  - Kaskadowy fallback silników pomiaru przepustowości: w razie problemów z łącznością z serwerami Ookla w środowisku kontenerowym aplikacja automatycznie próbuje wykonać pomiar za pośrednictwem Cloudflare CDN lub Fast.com (Netflix).
+- **Wizualizacja zerowej utraty pakietów (Packet Loss UX) i detekcja strat na wszystkich celach:**
+  - Rozszerzenie rejestracji utraty pakietów na każdy badany węzeł (router domowy, najbliższy węzeł ISP, WAN 4.2.2.2 oraz cele własne).
+  - Zastąpienie mylącego, pustego czarnego pola przy 0.00% strat czytelnym wskaźnikiem: zielona linia bazowa oraz plakietka `🟢 100% dostarczonych pakietów (0.00% strat)` na wykresie i w podtytule karty.
+  - Komunikat stanu oczekiwania na wykresie przepustowości w przypadku świeżej instalacji przed wykonaniem pierwszego testu.
+
 ## [0.8.0] - 2026-11-22
 
 ### Dodano

@@ -284,6 +284,102 @@ function setupEventListeners() {
 }
 
 // -------------------------------------------------------------------
+// High-Tech Industrial Chart.js Plugins & Indicators
+// -------------------------------------------------------------------
+const lossStatusPlugin = {
+  id: 'lossStatusPlugin',
+  afterDraw(chart) {
+    const { ctx, chartArea } = chart;
+    if (!chartArea) return;
+    const { left, top, right, bottom, width, height } = chartArea;
+    const dataset = chart.data.datasets[0];
+    const data = dataset ? dataset.data : [];
+
+    if (!data || data.length === 0) {
+      ctx.save();
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = '#64748b';
+      ctx.font = '11px ui-monospace, monospace';
+      ctx.fillText('Brak próbek w wybranym oknie czasowym', left + width / 2, top + height / 2);
+      ctx.restore();
+      return;
+    }
+
+    let maxLoss = 0;
+    for (let i = 0; i < data.length; i++) {
+      if (data[i] > maxLoss) maxLoss = data[i];
+    }
+
+    if (maxLoss === 0) {
+      ctx.save();
+      // Draw subtle green zero baseline across the bottom
+      ctx.beginPath();
+      ctx.strokeStyle = 'rgba(16, 185, 129, 0.4)';
+      ctx.lineWidth = 2;
+      ctx.moveTo(left, bottom - 1);
+      ctx.lineTo(right, bottom - 1);
+      ctx.stroke();
+
+      // Draw centered status pill
+      const text = '🟢 100% dostarczonych pakietów (0.00% strat)';
+      ctx.font = '600 11px Inter, system-ui, sans-serif';
+      const textWidth = ctx.measureText(text).width;
+      const pillWidth = textWidth + 24;
+      const pillHeight = 26;
+      const pillX = left + (width - pillWidth) / 2;
+      const pillY = top + (height - pillHeight) / 2;
+
+      ctx.fillStyle = 'rgba(16, 185, 129, 0.08)';
+      ctx.strokeStyle = 'rgba(16, 185, 129, 0.3)';
+      ctx.lineWidth = 1;
+      
+      if (ctx.roundRect) {
+        ctx.beginPath();
+        ctx.roundRect(pillX, pillY, pillWidth, pillHeight, 6);
+        ctx.fill();
+        ctx.stroke();
+      } else {
+        ctx.fillRect(pillX, pillY, pillWidth, pillHeight);
+        ctx.strokeRect(pillX, pillY, pillWidth, pillHeight);
+      }
+
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = '#10b981';
+      ctx.fillText(text, left + width / 2, top + height / 2);
+      ctx.restore();
+    }
+  }
+};
+
+const speedStatusPlugin = {
+  id: 'speedStatusPlugin',
+  afterDraw(chart) {
+    const { ctx, chartArea } = chart;
+    if (!chartArea) return;
+    const { left, top, width, height } = chartArea;
+    const dataset = chart.data.datasets[0];
+    const data = dataset ? dataset.data : [];
+
+    if (!data || data.length === 0) {
+      ctx.save();
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+
+      ctx.font = '600 11px Inter, system-ui, sans-serif';
+      ctx.fillStyle = '#94a3b8';
+      ctx.fillText('Brak zarejestrowanych pomiarów prędkości w tym oknie', left + width / 2, top + height / 2 - 10);
+
+      ctx.font = '10px ui-monospace, monospace';
+      ctx.fillStyle = '#64748b';
+      ctx.fillText('Uruchom test u góry („TEST PRĘDKOŚCI”) lub zaczekaj na cykl', left + width / 2, top + height / 2 + 10);
+      ctx.restore();
+    }
+  }
+};
+
+// -------------------------------------------------------------------
 // High-Tech Industrial Chart.js Setup
 // -------------------------------------------------------------------
 function initCharts() {
@@ -355,6 +451,7 @@ function initCharts() {
       labels: [],
       datasets: [{ label: 'Utrata pakietów (%)', data: [], backgroundColor: '#ef4444', borderRadius: 2 }]
     },
+    plugins: [lossStatusPlugin],
     options: {
       ...chartOptionsBase,
       plugins: {
@@ -395,6 +492,7 @@ function initCharts() {
         { label: 'Upload (Mbps)', data: [], backgroundColor: '#8b5cf6', borderRadius: 3 }
       ]
     },
+    plugins: [speedStatusPlugin],
     options: {
       ...chartOptionsBase,
       scales: {
@@ -568,7 +666,11 @@ async function fetchSummary() {
     document.getElementById('kpiAvgJitter').innerText = `±${data.avg_jitter_ms.toFixed(1)} ms`;
     document.getElementById('kpiPacketLoss').innerText = `${data.avg_packet_loss.toFixed(2)}%`;
     document.getElementById('kpiUptime').innerText = `Uptime: ${data.uptime_percent.toFixed(2)}% (${data.outage_incidents} awarii)`;
-    document.getElementById('kpiDNS').innerText = `${data.avg_dns_duration_ms.toFixed(1)} ms`;
+    if (data.avg_dns_duration_ms > 0) {
+      document.getElementById('kpiDNS').innerText = `${data.avg_dns_duration_ms.toFixed(1)} ms`;
+    } else {
+      document.getElementById('kpiDNS').innerText = `-- ms`;
+    }
 
     // MOS VoIP & Gaming Score (ITU-T G.107)
     if (data.mos_score !== undefined) {
@@ -681,6 +783,8 @@ function updateRibbonHealth() {
     } else {
       setRibbonStatus('ribbonDnsCell', 'bad');
     }
+  } else {
+    setRibbonStatus('ribbonDnsCell', '');
   }
 
   // 6. JAKOŚĆ MOS (VOIP/GRY wg ITU-T G.107, skala 1.0 - 4.5)
@@ -732,6 +836,8 @@ async function fetchSeries() {
       lossChart.data.labels = [];
       lossChart.data.datasets[0].data = [];
       lossChart.update();
+      const lossSubEl = document.getElementById('lossChartSubtitle');
+      if (lossSubEl) lossSubEl.innerText = 'Próbki ICMP (3 pakiety/cel) // Brak zarejestrowanych próbek';
       return;
     }
 
@@ -754,15 +860,17 @@ async function fetchSeries() {
         latestNearest = `${p.avg_rtt.toFixed(1)} ms`;
       } else if (p.target_type === 'custom') {
         entry.custom = p.avg_rtt;
-        if (p.packet_loss > entry.loss) entry.loss = p.packet_loss;
       } else if (p.target === '8.8.8.8') {
         entry.dns = p.avg_rtt;
         latestWan = `${p.avg_rtt.toFixed(1)} ms`;
-        if (p.packet_loss > entry.loss) entry.loss = p.packet_loss;
       } else if (p.target_type === 'dns' && entry.dns === null) {
         entry.dns = p.avg_rtt;
         latestWan = `${p.avg_rtt.toFixed(1)} ms`;
-        if (p.packet_loss > entry.loss) entry.loss = p.packet_loss;
+      }
+
+      // Record highest packet loss observed across any tested node in this cycle
+      if (p.packet_loss !== undefined && p.packet_loss > entry.loss) {
+        entry.loss = p.packet_loss;
       }
     });
 
@@ -785,6 +893,22 @@ async function fetchSeries() {
       customData.push(e.custom);
       lossData.push(e.loss);
     });
+
+    let maxLoss = 0;
+    lossData.forEach(v => {
+      if (v > maxLoss) maxLoss = v;
+    });
+
+    const lossSubEl = document.getElementById('lossChartSubtitle');
+    if (lossSubEl) {
+      if (labels.length > 0 && maxLoss === 0) {
+        lossSubEl.innerHTML = '<span style="color: #10b981; font-weight: 600;">🟢 100% dostarczonych pakietów (0.00% strat na wszystkich węzłach)</span>';
+      } else if (maxLoss > 0) {
+        lossSubEl.innerHTML = `<span style="color: #ef4444; font-weight: 600;">⚠️ Wykryto utratę pakietów (maks: ${maxLoss.toFixed(1)}%)</span> // Próbki ICMP (3 pakiety/cel)`;
+      } else {
+        lossSubEl.innerText = 'Próbki ICMP (3 pakiety/cel) // 100% = brak odpowiedzi (Timeout)';
+      }
+    }
 
     lossChart.data.labels = labels;
     lossChart.data.datasets[0].data = lossData;
@@ -986,6 +1110,10 @@ async function fetchSpeedtests() {
       speedChart.data.datasets[1].data = [];
       speedChart.update();
       renderSpeedtestEngineComparison([]);
+      const badge = document.getElementById('speedEngineActiveBadge');
+      if (badge && !isSpeedtestRunning) {
+        badge.innerText = 'OCZEKIWANIE NA POMIAR // KLIKNIJ TEST PRĘDKOŚCI LUB POCZEKAJ NA CYKL';
+      }
       return;
     }
 
@@ -2065,6 +2193,7 @@ function initOrUpdateModalLoss() {
       labels: lossChart.data.labels,
       datasets: [{ label: 'Utrata pakietów (%)', data: lossChart.data.datasets[0].data, backgroundColor: '#ef4444' }]
     },
+    plugins: [lossStatusPlugin],
     options: {
       responsive: true,
       maintainAspectRatio: false,
@@ -2089,6 +2218,7 @@ function initOrUpdateModalSpeed() {
         { label: 'Wysyłanie (Mbps)', data: speedChart.data.datasets[1].data, backgroundColor: '#8b5cf6', borderRadius: 4 }
       ]
     },
+    plugins: [speedStatusPlugin],
     options: {
       responsive: true,
       maintainAspectRatio: false,

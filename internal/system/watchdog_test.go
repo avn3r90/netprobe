@@ -1,6 +1,7 @@
 package system
 
 import (
+	"os"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -50,4 +51,42 @@ func TestWatchdogStatusAndHook(t *testing.T) {
 		t.Errorf("expected non-zero usage and limit, got usage=%d, limit=%d", usage, limit)
 	}
 	t.Logf("Detected memory: %d MB / %d MB (source: %s)", usage/(1024*1024), limit/(1024*1024), source)
+}
+
+func TestReadCgroupStat(t *testing.T) {
+	tmpFile, err := os.CreateTemp("", "cgroup_stat_*")
+	if err != nil {
+		t.Fatalf("failed to create temp file: %v", err)
+	}
+	defer os.Remove(tmpFile.Name())
+
+	sampleContent := `anon 25165824
+file 786432000
+kernel 15728640
+inactive_anon 0
+active_anon 25165824
+inactive_file 629145600
+active_file 157286400
+unevictable 0
+total_inactive_file 629145600
+`
+	if _, err := tmpFile.WriteString(sampleContent); err != nil {
+		t.Fatalf("failed to write temp file: %v", err)
+	}
+	tmpFile.Close()
+
+	statMap := readCgroupStat(tmpFile.Name())
+	if statMap == nil {
+		t.Fatalf("expected non-nil statMap")
+	}
+
+	if statMap["inactive_file"] != 629145600 {
+		t.Errorf("expected inactive_file 629145600, got %d", statMap["inactive_file"])
+	}
+	if statMap["total_inactive_file"] != 629145600 {
+		t.Errorf("expected total_inactive_file 629145600, got %d", statMap["total_inactive_file"])
+	}
+	if statMap["anon"] != 25165824 {
+		t.Errorf("expected anon 25165824, got %d", statMap["anon"])
+	}
 }

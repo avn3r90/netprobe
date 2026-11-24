@@ -208,9 +208,29 @@ func (w *Watchdog) checkCycle() {
 }
 
 // ReadMemoryMetrics detects current RAM usage and limit from cgroup v2, cgroup v1, or Go runtime.
+// It subtracts kernel inactive_file page cache (following Docker stats methodology),
+// ensuring reclaimable filesystem cache from SQLite operations does not trigger false load-shedding.
 func ReadMemoryMetrics() (usage uint64, limit uint64, source string) {
+	rss := readProcessRSS()
+	var m runtime.MemStats
+	runtime.ReadMemStats(&m)
+
 	// 1. Try cgroup v2 (standard in modern Docker / Podman / Kubernetes)
 	if curBytes, ok := readUint64FromFile("/sys/fs/cgroup/memory.current"); ok {
+		// Subtract kernel inactive_file page cache (identical to Docker CLI stats logic)
+		if stats := readCgroupStat("/sys/fs/cgroup/memory.stat"); stats != nil {
+			if inactiveFile, okStat := stats["inactive_file"]; okStat && inactiveFile < curBytes {
+				curBytes -= inactiveFile
+			}
+		}
+		// Floor at process RSS / runtime Sys to guarantee we never under-report real process memory
+		if rss > 0 && curBytes < rss {
+			curBytes = rss
+		}
+		if m.Sys > curBytes {
+			curBytes = m.Sys
+		}
+
 		maxBytes, okMax := readCgroupV2Max("/sys/fs/cgroup/memory.max")
 		if okMax && maxBytes > 0 {
 			return curBytes, maxBytes, "cgroup-v2"
@@ -221,6 +241,21 @@ func ReadMemoryMetrics() (usage uint64, limit uint64, source string) {
 
 	// 2. Try cgroup v1
 	if curBytes, ok := readUint64FromFile("/sys/fs/cgroup/memory/memory.usage_in_bytes"); ok {
+		// Subtract total_inactive_file / inactive_file page cache
+		if stats := readCgroupStat("/sys/fs/cgroup/memory/memory.stat"); stats != nil {
+			if totalInactive, okStat := stats["total_inactive_file"]; okStat && totalInactive < curBytes {
+				curBytes -= totalInactive
+			} else if inactive, okStat := stats["inactive_file"]; okStat && inactive < curBytes {
+				curBytes -= inactive
+			}
+		}
+		if rss > 0 && curBytes < rss {
+			curBytes = rss
+		}
+		if m.Sys > curBytes {
+			curBytes = m.Sys
+		}
+
 		if limitBytes, okLimit := readUint64FromFile("/sys/fs/cgroup/memory/memory.limit_in_bytes"); okLimit {
 			// Values close to 2^63 or max uint64 mean unlimited
 			if limitBytes < (uint64(1) << 60) {
@@ -231,14 +266,30 @@ func ReadMemoryMetrics() (usage uint64, limit uint64, source string) {
 	}
 
 	// 3. Fallback to Go runtime stats / RSS
-	var m runtime.MemStats
-	runtime.ReadMemStats(&m)
 	usage = m.Sys // Total bytes obtained from OS
-	if rss := readProcessRSS(); rss > 0 && rss > usage {
+	if rss > 0 && rss > usage {
 		usage = rss
 	}
 
 	return usage, getFallbackLimit(), "process-runtime"
+}
+
+func readCgroupStat(path string) map[string]uint64 {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil
+	}
+	res := make(map[string]uint64)
+	lines := strings.Split(string(data), "\n")
+	for _, line := range lines {
+		fields := strings.Fields(line)
+		if len(fields) >= 2 {
+			if val, err := strconv.ParseUint(fields[1], 10, 64); err == nil {
+				res[fields[0]] = val
+			}
+		}
+	}
+	return res
 }
 
 func readUint64FromFile(path string) (uint64, bool) {

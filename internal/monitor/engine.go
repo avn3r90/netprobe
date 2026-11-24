@@ -183,10 +183,35 @@ func (e *Engine) TriggerSpeedtest(engine string) (*db.SpeedtestSample, error) {
 		return nil, fmt.Errorf("no speedtest results")
 	}
 
-	sample, err := e.speedTest.Run(engine, "")
-	if err != nil {
-		return nil, err
+	// Try requested engine with automatic fallback cascade: ookla -> cloudflare -> fast
+	var sample *db.SpeedtestSample
+	var err error
+
+	enginesToTry := []string{engine}
+	if engine == "ookla" {
+		enginesToTry = append(enginesToTry, "cloudflare", "fast")
+	} else if engine == "cloudflare" {
+		enginesToTry = append(enginesToTry, "ookla", "fast")
+	} else if engine == "fast" {
+		enginesToTry = append(enginesToTry, "cloudflare", "ookla")
 	}
+
+	for _, eng := range enginesToTry {
+		sample, err = e.speedTest.Run(eng, "")
+		if err == nil && sample != nil {
+			if eng != engine {
+				log.Printf("[SPEEDTEST] Silnik domyślny '%s' nie powiódł się, ale silnik zapasowy '%s' zakończył pomiar sukcesem (↓%.1f / ↑%.1f Mbps)",
+					engine, eng, sample.DownloadMbps, sample.UploadMbps)
+			}
+			break
+		}
+		log.Printf("[SPEEDTEST] Silnik '%s' zwrócił błąd: %v", eng, err)
+	}
+
+	if sample == nil {
+		return nil, fmt.Errorf("pomiar przepustowości nie powiódł się (ostatni błąd: %v)", err)
+	}
+
 	sample.TrafficGuardStatus = tgStatus
 	sample.BackgroundTrafficMbps = tgTraffic
 
@@ -237,16 +262,12 @@ func (e *Engine) TriggerSpeedtestMulti(engine string) ([]*db.SpeedtestSample, er
 		return samples, nil
 	}
 
-	sample, err := e.speedTest.Run(engine, "")
+	// Use single TriggerSpeedtest with fallback
+	s, err := e.TriggerSpeedtest(engine)
 	if err != nil {
 		return nil, err
 	}
-	sample.TrafficGuardStatus = tgStatus
-	sample.BackgroundTrafficMbps = tgTraffic
-
-	_ = e.store.SaveSpeedtestSample(*sample)
-	e.evaluateSpeedSLA(sample)
-	return []*db.SpeedtestSample{sample}, nil
+	return []*db.SpeedtestSample{s}, nil
 }
 
 func (e *Engine) evaluateSpeedSLA(sample *db.SpeedtestSample) {
@@ -783,57 +804,64 @@ func (e *Engine) evaluateIncident(results []PingResult, router *PingResult, wan 
 	}
 }
 
-func (e *Engine) runDNSLoop() {
-	ticker := time.NewTicker(e.cfg.DNSInterval)
-	defer ticker.Stop()
+func (e *Engine) executeDNSCycle(dnsSem chan struct{}) {
+	if e.watchdog != nil && e.watchdog.IsHighPressure() {
+		return
+	}
 
 	domains := []string{"google.com", "wp.pl", "github.com"}
 	resolvers := []string{"system", "8.8.8.8", "9.9.9.9", "208.67.222.222", "94.140.14.14"}
 
+	activeDomains := append([]string{}, domains...)
+	if customTargets, err := e.store.GetCustomTargets(); err == nil {
+		for _, ct := range customTargets {
+			if ct.Enabled && net.ParseIP(ct.Host) == nil && strings.Contains(ct.Host, ".") {
+				activeDomains = append(activeDomains, ct.Host)
+			}
+		}
+	}
+
+	var dnsWg sync.WaitGroup
+	for _, domain := range activeDomains {
+		for _, res := range resolvers {
+			dnsWg.Add(1)
+			go func(d, r string) {
+				defer dnsWg.Done()
+				dnsSem <- struct{}{}
+				defer func() { <-dnsSem }()
+
+				checkRes := RunDNSCheck(d, r)
+				_ = e.store.SaveDNSSample(checkRes.ToSample())
+			}(domain, res)
+		}
+	}
+	dnsWg.Wait()
+}
+
+func (e *Engine) runDNSLoop() {
 	// Bounded semaphore limiting concurrent DNS checks to 3
 	dnsSem := make(chan struct{}, 3)
+
+	// Immediate initial probe at startup
+	go e.executeDNSCycle(dnsSem)
+
+	ticker := time.NewTicker(e.cfg.DNSInterval)
+	defer ticker.Stop()
 
 	for {
 		select {
 		case <-e.ctx.Done():
 			return
 		case <-ticker.C:
-			// If under memory pressure, throttle non-essential probes
-			if e.watchdog != nil && e.watchdog.IsHighPressure() {
-				continue
-			}
-
-			activeDomains := append([]string{}, domains...)
-			if customTargets, err := e.store.GetCustomTargets(); err == nil {
-				for _, ct := range customTargets {
-					if ct.Enabled && net.ParseIP(ct.Host) == nil && strings.Contains(ct.Host, ".") {
-						activeDomains = append(activeDomains, ct.Host)
-					}
-				}
-			}
-
-			var dnsWg sync.WaitGroup
-			for _, domain := range activeDomains {
-				for _, res := range resolvers {
-					dnsWg.Add(1)
-					go func(d, r string) {
-						defer dnsWg.Done()
-						dnsSem <- struct{}{}
-						defer func() { <-dnsSem }()
-
-						checkRes := RunDNSCheck(d, r)
-						_ = e.store.SaveDNSSample(checkRes.ToSample())
-					}(domain, res)
-				}
-			}
-			dnsWg.Wait()
+			e.executeDNSCycle(dnsSem)
 		}
 	}
 }
 
-func (e *Engine) runHTTPLoop() {
-	ticker := time.NewTicker(e.cfg.HTTPInterval)
-	defer ticker.Stop()
+func (e *Engine) executeHTTPCycle(httpSem chan struct{}) {
+	if e.watchdog != nil && e.watchdog.IsHighPressure() {
+		return
+	}
 
 	urls := []string{
 		"https://www.google.com",
@@ -841,37 +869,59 @@ func (e *Engine) runHTTPLoop() {
 		"https://wp.pl",
 	}
 
+	var httpWg sync.WaitGroup
+	for _, u := range urls {
+		httpWg.Add(1)
+		go func(targetURL string) {
+			defer httpWg.Done()
+			httpSem <- struct{}{}
+			defer func() { <-httpSem }()
+
+			res := RunHTTPCheck(targetURL, 5*time.Second)
+			_ = e.store.SaveHTTPSample(res.ToSample())
+		}(u)
+	}
+	httpWg.Wait()
+}
+
+func (e *Engine) runHTTPLoop() {
 	// Bounded semaphore limiting concurrent HTTP checks to 2
 	httpSem := make(chan struct{}, 2)
+
+	// Immediate initial probe at startup
+	go e.executeHTTPCycle(httpSem)
+
+	ticker := time.NewTicker(e.cfg.HTTPInterval)
+	defer ticker.Stop()
 
 	for {
 		select {
 		case <-e.ctx.Done():
 			return
 		case <-ticker.C:
-			// If under memory pressure, throttle HTTP checks
-			if e.watchdog != nil && e.watchdog.IsHighPressure() {
-				continue
-			}
-
-			var httpWg sync.WaitGroup
-			for _, u := range urls {
-				httpWg.Add(1)
-				go func(targetURL string) {
-					defer httpWg.Done()
-					httpSem <- struct{}{}
-					defer func() { <-httpSem }()
-
-					res := RunHTTPCheck(targetURL, 5*time.Second)
-					_ = e.store.SaveHTTPSample(res.ToSample())
-				}(u)
-			}
-			httpWg.Wait()
+			e.executeHTTPCycle(httpSem)
 		}
 	}
 }
 
 func (e *Engine) runSpeedtestLoop() {
+	// Startup verification: run an initial speedtest ~20s after boot if no sample exists in DB within SpeedtestInterval
+	go func() {
+		select {
+		case <-e.ctx.Done():
+			return
+		case <-time.After(20 * time.Second):
+			summary, err := e.store.GetSummaryStats(time.Now().Add(-e.cfg.SpeedtestInterval))
+			if err == nil && summary.LatestSpeedtest == nil {
+				log.Println("[ENGINE] Brak próbek Speedtest w oknie interwału - uruchamianie początkowego testu przepustowości...")
+				defEngine := e.store.GetSetting("speedtest_default_engine", "ookla")
+				if _, err := e.TriggerSpeedtest(defEngine); err != nil {
+					log.Printf("[ENGINE] Startup speedtest error: %v", err)
+				}
+			}
+		}
+	}()
+
 	ticker := time.NewTicker(e.cfg.SpeedtestInterval)
 	defer ticker.Stop()
 
