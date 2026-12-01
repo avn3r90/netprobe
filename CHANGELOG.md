@@ -3,6 +3,16 @@
 Wszystkie istotne zmiany w projekcie NetProbe są dokumentowane w tym pliku.
 Format bazuje na [Keep a Changelog](https://keepachangelog.com/pl/1.0.0/), a wersjonowanie na [Semantic Versioning](https://semver.org/).
 
+## [0.8.2] - 2026-12-01
+
+### Dodano / Zaktualizowano
+- **Szybki Start (Quick Guide – jak szybko postawić serwer) w [README.md](README.md):**
+  - Kompletna instrukcja wdrożenia w 60 sekund za pomocą **Docker Compose** (w tym konfiguracja `ROUTER_IP`, uprawnienia `NET_RAW`/`NET_ADMIN`, limity pamięci oraz procedura aktualizacji `git pull && docker compose up -d --build`).
+  - Instrukcja natywnej instalacji na hoście Linux przez `install.sh` (`systemd`) oraz ręcznej kompilacji ze źródeł (`CGO_ENABLED=0`).
+  - Przejrzysta tabela wszystkich zmiennych środowiskowych (`PORT`, `DATA_DIR`, `ROUTER_IP`, interwały, `GOMEMLIMIT`, `GOGC`, `TZ`) oraz podsumowanie nowości serii `v0.8.x`.
+- **Synchronizacja wersji `v0.8.2`:**
+  - Zaktualizowano stałą `Version` w `cmd/netprobe/main.go`, tytuł strony i etykietę wersji w nagłówku UI (`internal/web/static/index.html`) oraz dokumentację.
+
 ## [0.8.1] - 2026-11-24
 
 ### Naprawiono

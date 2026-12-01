@@ -1,12 +1,103 @@
-# ⚡ NetProbe v0.7.0 - Konsola Telemetrii i Diagnostyki Sieciowej
+# ⚡ NetProbe v0.8.2 - Konsola Telemetrii i Diagnostyki Sieciowej
 
 Zaawansowane narzędzie w **Go (Golang)** do ciągłego próbkowania sieci, monitorowania opóźnień (Ping), stabilności (Jitter, Packet Loss, wykresy i heatmapa rozkładu SmokePing), strażnika ciszy sieciowej (**Traffic Guard** wg wytycznych UKE), wielosilnikowej przepustowości (Speedtest Ookla vs Cloudflare vs Netflix Fast.com), diagnostyki przeskoków (**MTR / Traceroute**) oraz dostępności usług (DNS, HTTP).
 
-Zaprojektowane w stylistyce konsoli operacyjnej z interaktywną topologią sieci w czasie rzeczywistym, kalkulatorem transferów SLA, pełnoekranową analizą zakładek i bazą **SQLite** (retencja 14 dni).
+Zaprojektowane w stylistyce konsoli operacyjnej z interaktywną topologią sieci w czasie rzeczywistym, kalkulatorem transferów SLA, pełnoekranową analizą zakładek i bazą **SQLite** (retencja 14 dni, automatyczna optymalizacja i buforowanie o stałym rozmiarze).
 
 ---
 
-## 🌟 Nowe możliwości w v0.7.0
+## 🚀 Szybki Start (Quick Guide – jak postawić serwer)
+
+### Opcja 1: Docker Compose (Zalecana — gotowa w 60 sekund)
+
+Wymagania: **Docker** + **Docker Compose** (v2). Wieloetapowy `Dockerfile` sam kompiluje statyczną binarkę Go i uruchamia ją na lekkim obrazie Alpine Linux wraz z `mtr`, `iputils` i `curl`.
+
+1. **Pobierz repozytorium:**
+   ```bash
+   git clone http://git.ez/fi9o/netprobe.git
+   cd netprobe
+   ```
+2. **Dostosuj IP swojego routera w `docker-compose.yml` (opcjonalnie):**
+   W sekcji `environment` ustaw `ROUTER_IP` na adres bramy w Twojej sieci lokalnej (domyślnie `192.168.50.1`, np. `192.168.1.1`).
+3. **Zbuduj i uruchom kontener w tle:**
+   ```bash
+   docker compose up -d --build
+   ```
+4. **Sprawdź działanie i otwórz panel:**
+   * Panel WWW: **[http://localhost:44555](http://localhost:44555)** (lub `http://<IP-TWOJEGO-SERWERA>:44555`)
+   * Podgląd logów na żywo: `docker compose logs -f netprobe`
+   * Stan kontenera i healthcheck: `docker compose ps`
+
+> **Aktualizacja do najnowszej wersji:**
+> ```bash
+> git pull
+> docker compose up -d --build
+> ```
+> Dane telemetryczne w katalogu `./data` (baza SQLite) są zachowywane pomiędzy aktualizacjami.
+
+> **Ważne dla kontenera:** `docker-compose.yml` nadaje uprawnienia `NET_RAW` i `NET_ADMIN` (wymagane przez surowe pakiety ICMP oraz MTR) oraz ustawia twarde limity zasobów (`mem_limit: 1g`, `memswap_limit: 1g`, `GOMEMLIMIT=800MiB`, `pids_limit: 100`), chroniąc pozostałe kontenery na hoście przed wyczerpaniem pamięci.
+
+---
+
+### Opcja 2: Natywna instalacja na Linuxie (1-Click `install.sh` + systemd)
+
+Jeśli wolisz uruchomić NetProbe bezpośrednio na hoście Linux (Debian / Ubuntu z zainstalowanym Go):
+
+```bash
+git clone http://git.ez/fi9o/netprobe.git
+cd netprobe
+sudo ./install.sh
+```
+
+Skrypt skompiluje binarkę do `/opt/netprobe/netprobe`, doinstaluje `mtr-tiny` i `iputils-ping`, skonfiguruje usługę `systemd` (`netprobe.service`) i uruchomi ją automatycznie na porcie **44555**.
+
+---
+
+### Opcja 3: Ręczna kompilacja i uruchomienie ze źródeł
+
+```bash
+# Kompilacja statycznej binarki (CGO_ENABLED=0, pure-Go SQLite):
+CGO_ENABLED=0 go build -ldflags="-s -w" -o netprobe ./cmd/netprobe
+
+# Uruchomienie (wymaga uprawnień do surowych gniazd ICMP):
+sudo ./netprobe
+```
+
+---
+
+### ⚙️ Zmienne środowiskowe (`docker-compose.yml` / `.env`)
+
+| Zmienna | Domyślnie | Opis |
+| :--- | :--- | :--- |
+| `PORT` | `44555` | Port HTTP panelu WWW i API |
+| `DATA_DIR` | `/data` (Docker) / `./data` | Katalog bazy danych SQLite |
+| `ROUTER_IP` | `""` (`192.168.50.1` w compose) | Adres IP lokalnego routera / bramy |
+| `PING_INTERVAL_SEC` | `10` | Bazowy interwał próbkowania ICMP (w sekundach) |
+| `DNS_INTERVAL_SEC` | `60` | Interwał testów resolverów DNS (w sekundach) |
+| `HTTP_INTERVAL_SEC` | `60` | Interwał testów dostępności HTTP/HTTPS (w sekundach) |
+| `SPEEDTEST_INTERVAL_MIN` | `240` | Interwał automatycznego Speedtestu (w minutach; `0` = tylko ręcznie) |
+| `AUTO_MTR_ON_LOSS` | `true` | Automatyczne uruchomienie MTR przy wykryciu strat pakietów |
+| `GOMEMLIMIT` | `800MiB` | Wewnętrzny limit pamięci runtime Go (poniżej limitu kontenera) |
+| `GOGC` | `100` | Agresywność odśmiecacza pamięci Go |
+| `TZ` | `Europe/Warsaw` | Strefa czasowa dla wykresów, raportów PDF i logów |
+
+---
+
+## 🌟 Nowości w serii v0.8.x (v0.8.0 – v0.8.2)
+
+- **v0.8.2:** Ujednolicona wersja w aplikacji, nagłówku UI oraz dokumentacji, a także rozbudowany **Szybki Start (Quick Guide)** z opisem wdrożenia w Dockerze, przez `install.sh`, ręcznej kompilacji oraz tabelą zmiennych środowiskowych.
+- **v0.8.1:**
+  - Korekta rozliczania pamięci `cgroups` w wątku nadzorczym Watchdog (odejmowanie zwalnialnego `inactive_file` page cache zgodnie z `docker stats`, eliminujące fałszywy load-shedding przy długiej pracy SQLite).
+  - Natychmiastowe sondowanie DNS/HTTP przy starcie, rozbiegowy Speedtest po 20s przy pustej bazie oraz kaskadowy fallback silników (`Ookla` → `Cloudflare` → `Fast.com`).
+  - Czytelny wskaźnik `🟢 100% dostarczonych pakietów (0.00% strat)` na wykresie strat oraz komunikaty stanu na wykresie przepustowości.
+- **v0.8.0:**
+  - Architektura **Bounded Memory**: stały bufor pierścieniowy `PingRingBuffer` (15 min / max 1000 próbek), agregacja kubełkowa SQL w `GetPingSeries`, semafory workerów (Ping: 4, DNS: 3, HTTP: 2), współdzielony `http.Client`.
+  - Wątek nadzorczy **Memory Watchdog** (próg ostrzegawczy 70% = load-shedding + `FreeOSMemory`, próg krytyczny 90% = bezpieczny restart `exit 42`).
+  - Automatyczna optymalizacja SQLite (`VACUUM` przy progu freelist, `PRAGMA wal_checkpoint(TRUNCATE)`) oraz twarde limity `mem_limit: 1g` / `GOMEMLIMIT=800MiB`.
+
+---
+
+## 🌟 Poprzednie nowości (v0.7.0)
 
 1. **Strażnik Bezczynności Sieci (Traffic Guard // Metodyka UKE PRO Speed Test):**
    - Automatyczna weryfikacja ciszy sieciowej interfejsu (tło pobierania/wysyłania w sieci lokalnej i na hoście) tuż przed rozpoczęciem każdego pomiaru przepustowości (Speedtest Ookla, Cloudflare, Fast.com oraz audytów SLA).
@@ -174,30 +265,3 @@ Zaprojektowane w stylistyce konsoli operacyjnej z interaktywną topologią sieci
 11. **Retencja danych: 14 Dni (Zero Disk Bloat):**
     - Historia jest przechowywana przez maksymalnie 14 dni.
     - Starsze próbki są usuwane w tle, a plik WAL jest ucinany (`PRAGMA wal_checkpoint(TRUNCATE)`), by nie zapychać dysku SSD terminala.
-
----
-
-## 🚀 Uruchomienie w Dockerze (Kompilacja ze źródeł)
-
-Wieloetapowy `Dockerfile` kompiluje statyczną binarkę Go wewnątrz kontenera i uruchamia ją na ultra-lekkim Alpine Linux:
-
-```bash
-docker compose up -d --build
-```
-
-Dostęp do panelu:
-👉 **[http://localhost:44555](http://localhost:44555)**
-
----
-
-## 💻 Uruchomienie bezpośrednio na Linuxie / Terminalu
-
-```bash
-# Kompilacja ze źródeł:
-go build -ldflags="-s -w" -o netprobe ./cmd/netprobe
-
-# Uruchomienie (wymaga uprawnień do pakietów ICMP raw socket):
-sudo ./netprobe
-```
-
-Panel otworzy się na porcie **44555**.
