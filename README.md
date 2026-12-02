@@ -2,6 +2,12 @@
 
 Samohostowana konsola telemetrii i diagnostyki sieciowej (NOC) w Go do ciągłego monitorowania opóźnień (ICMP Ping, SmokePing), stabilności (Jitter, Packet Loss, MOS), przepustowości SLA (Ookla, Cloudflare, Fast.com), tras MTR oraz dostępności DNS/HTTP. Pełna historia zmian znajduje się w [`./CHANGELOG.md`](./CHANGELOG.md).
 
+## Podgląd interfejsu
+
+| Konsola główna NOC (topologia, KPI, utrata pakietów, SLA, MTR) | Analityka opóźnień (SmokePing, percentyle p50/p95/p99, heatmapa) |
+| :---: | :---: |
+| ![Konsola główna NetProbe](./docs/screenshots/dashboard.png) | ![Analityka opóźnień i heatmapa SmokePing](./docs/screenshots/latency-smokeping.jpg) |
+
 ## Szybki start (własny serwer w 5 minut)
 
 Wymagania: Linux (x86_64 lub ARM, np. Raspberry Pi / VPS / homelab) z zainstalowanym **Docker** i **Docker Compose** oraz otwartym portem `44555` (lub własne reverse proxy / Tailscale).
