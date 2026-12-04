@@ -1,8 +1,8 @@
-# NetProbe (`v0.11.0`)
+# NetProbe (`v0.11.1`)
 
 Samohostowana konsola telemetrii i diagnostyki sieciowej (NOC) w Go do ciągłego monitorowania opóźnień (ICMP Ping, SmokePing), stabilności (Jitter, Packet Loss, MOS), przepustowości (Ookla, Cloudflare, Fast.com), tras MTR oraz dostępności DNS/HTTP. Pełna historia zmian znajduje się w [`./CHANGELOG.md`](./CHANGELOG.md).
 
-## Ostatnie zmiany (`v0.11.0` – 2026-12-04)
+## Ostatnie zmiany (`v0.11.1` – 2026-12-04)
 
 - **Powiadomienie o nowej wersji z GitHub:** endpoint `GET /api/version/check` z 1-godzinnym cache, plakietka w nagłówku oraz jednorazowy popup po wejściu do panelu sprawdzający najnowsze wydanie `avn3r90/netprobe`.
 - **Motywy interfejsu (Ciemny / Jasny / Wysoki kontrast):** przełącznik w nagłówku (`☀️ JASNY` / `◐ KONTRAST` / `🌙 CIEMNY`) z zapisem wyboru w `localStorage` i automatyczną adaptacją kolorów wykresów `Chart.js`.

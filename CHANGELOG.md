@@ -3,6 +3,15 @@
 Wszystkie istotne zmiany w projekcie NetProbe są dokumentowane w tym pliku.
 Format bazuje na [Keep a Changelog](https://keepachangelog.com/pl/1.0.0/), a wersjonowanie na [Semantic Versioning](https://semver.org/).
 
+## [0.11.1] - 2026-12-04
+
+### Dodano
+- **Motyw wysokiego kontrastu (`high-contrast`):** czarne tło `#000000`, biały tekst `#ffffff`, wyraźne obramowania `2px`, żółte ramki fokusu (`#fde047`) oraz wysoki kontrast wykresów `Chart.js`.
+- **Trzy tryby motywu w nagłówku:** cykliczne przełączanie `Ciemny` → `Jasny` → `Wysoki kontrast` (`☀️ JASNY` / `◐ KONTRAST` / `🌙 CIEMNY`) z zapisem w `localStorage`.
+
+### Zmieniono
+- Zaktualizowano `README.md` (przeniesienie listy ostatnich zmian na sam początek pliku).
+
 ## [0.11.0] - 2026-12-04
 
 ### Dodano
