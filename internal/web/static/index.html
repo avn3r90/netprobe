@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>NetProbe // Telemetria Sieciowa v0.9.0</title>
+  <title>NetProbe // Telemetria Sieciowa v0.10.0</title>
   <link rel="stylesheet" href="style.css">
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.2/dist/chart.umd.min.js"></script>
 </head>
@@ -22,7 +22,7 @@
         <div class="brand-text">
           <div class="brand-title">
             <span>NETPROBE</span>
-            <span class="sys-ver">v0.9.0</span>
+            <span class="sys-ver">v0.10.0</span>
           </div>
           <div class="brand-sub">KONSOLA TELEMETRII I DIAGNOSTYKI SIECIOWEJ</div>
         </div>
@@ -171,6 +171,27 @@
           <span id="incidentDesc">Trwa weryfikacja parametrów...</span>
         </div>
         <div class="alert-origin" id="incidentCauseBadge">AWARIA OPERATORA ISP</div>
+      </div>
+
+      <!-- Protocol Health Strip (PMTUD, Dual-Stack IPv4/IPv6, DNSSEC/Hijack, UDP Jitter, Prometheus) -->
+      <div class="protocol-health-strip mono">
+        <div class="protocol-pills-group">
+          <span class="proto-pill" id="protoMtuWrap" title="Kliknij, aby odświeżyć test Path MTU (flaga DF)">
+            <span class="proto-pill-label">PATH MTU:</span> <strong id="protoMtuBadge">--</strong>
+          </span>
+          <span class="proto-pill" id="protoDualStackWrap" title="Kliknij, aby odświeżyć weryfikację IPv4 / IPv6">
+            <span class="proto-pill-label">DUAL-STACK:</span> <strong id="protoDualStackBadge">--</strong>
+          </span>
+          <span class="proto-pill" id="protoDnsSecWrap" title="Kliknij, aby odświeżyć audyt DNSSEC i wykrywanie Hijackingu">
+            <span class="proto-pill-label">DNSSEC / HIJACK:</span> <strong id="protoDnsSecBadge">--</strong>
+          </span>
+          <span class="proto-pill" id="protoUdpWrap" title="Kliknij, aby uruchomić mikro-sondę UDP 25x20ms (Jitter RFC 3550 / OOO / Burst)">
+            <span class="proto-pill-label">UDP JITTER:</span> <strong id="protoUdpBadge">Kliknij test</strong>
+          </span>
+        </div>
+        <div>
+          <a href="/metrics" target="_blank" class="proto-metrics-link" title="Endpoint metryk OpenMetrics/Prometheus">📊 /metrics</a>
+        </div>
       </div>
     </section>
 
@@ -1053,9 +1074,52 @@
             </div>
           </div>
 
-          <!-- Sekcja 6: Retencja danych -->
+          <!-- Sekcja 6: Powiadomienia Push (Webhooki) -->
           <div class="settings-group">
-            <h4 class="group-title">6. RETENCJA DANYCH I OCHRONA DYSKU</h4>
+            <h4 class="group-title">6. POWIADOMIENIA PUSH (WEBHOOKI: NTFY / DISCORD / SLACK / TELEGRAM)</h4>
+            <div class="form-row-three">
+              <div class="field-box">
+                <label for="setWebhookEnabled">Alerty Push:</label>
+                <select id="setWebhookEnabled" class="ops-input">
+                  <option value="0">Wyłączone</option>
+                  <option value="1">Włączone (Awarie trwałe / SLA / Reroute)</option>
+                </select>
+                <span class="field-hint">Zabezpieczone histerezą – brak spamu przy mikro-szpilkach</span>
+              </div>
+              <div class="field-box">
+                <label for="setWebhookType">Dostawca / Format:</label>
+                <select id="setWebhookType" class="ops-input">
+                  <option value="auto">Auto-detekcja z URL</option>
+                  <option value="ntfy">ntfy.sh</option>
+                  <option value="discord">Discord Webhook</option>
+                  <option value="slack">Slack Incoming Webhook</option>
+                  <option value="telegram">Telegram Bot API (?chat_id=...)</option>
+                  <option value="generic">Generic JSON POST</option>
+                </select>
+                <span class="field-hint">Auto rozpoznaje ntfy, Discord, Slack i Telegram po adresie</span>
+              </div>
+              <div class="field-box">
+                <label for="setWebhookCooldown">Cooldown alertów (sek):</label>
+                <input type="number" id="setWebhookCooldown" class="ops-input mono" min="0" max="86400" value="120">
+                <span class="field-hint">Minimalny odstęp między identycznymi alertami</span>
+              </div>
+            </div>
+            <div class="field-box" style="margin-top:0.65rem;">
+              <label for="setWebhookUrl">Adres Webhook URL:</label>
+              <input type="url" id="setWebhookUrl" class="ops-input mono" placeholder="https://ntfy.sh/netprobe-alerty lub https://discord.com/api/webhooks/...">
+              <span class="field-hint">Dla Telegrama podaj: https://api.telegram.org/bot&lt;TOKEN&gt;/sendMessage?chat_id=&lt;ID&gt;</span>
+            </div>
+            <div class="tg-test-box" style="margin-top:0.65rem;">
+              <button type="button" id="btnTestWebhook" class="action-btn" style="padding: 0.4rem 0.9rem; font-size: 0.75rem; background: rgba(16, 185, 129, 0.15); color: #10b981; border: 1px solid rgba(16, 185, 129, 0.4);">
+                🔔 Wyślij testowe powiadomienie
+              </button>
+              <span id="webhookTestResult" class="mono" style="font-size: 0.75rem; color: #94a3b8;">Zapisz ustawienia przed testem lub użyj zmiennej WEBHOOK_URL</span>
+            </div>
+          </div>
+
+          <!-- Sekcja 7: Retencja danych -->
+          <div class="settings-group">
+            <h4 class="group-title">7. RETENCJA DANYCH I OCHRONA DYSKU</h4>
             <p class="field-hint" style="color: #94a3b8;">
               Baza danych SQLite przechowuje historię przez <strong>maksymalnie 14 dni</strong>. Starsze próbki są automatycznie usuwane w tle, a plik WAL jest obcinany (TRUNCATE), by nie zajmować niepotrzebnie miejsca na dysku.
             </p>
@@ -1315,6 +1379,31 @@
             <div class="dns-card-head">
               <span class="dns-name">Ładowanie resolverów...</span>
             </div>
+          </div>
+        </div>
+
+        <!-- HTTP/TLS Cold-Probe Phase Breakdown -->
+        <div style="margin-top: 1.25rem;">
+          <h4 style="font-size:0.78rem; font-weight:700; color:#94a3b8; text-transform:uppercase; letter-spacing:0.5px; margin-bottom:0.5rem;">
+            OSTATNIE ZIMNE SONDY HTTP/TLS (ROZBICIE FAZ: DNS → TCP → TLS → TTFB)
+          </h4>
+          <div class="matrix-table-wrap">
+            <table class="matrix-table">
+              <thead>
+                <tr>
+                  <th>URL</th>
+                  <th style="width:70px;">STATUS</th>
+                  <th style="width:75px;">DNS</th>
+                  <th style="width:75px;">TCP</th>
+                  <th style="width:75px;">TLS</th>
+                  <th style="width:75px;">TTFB</th>
+                  <th style="width:85px;">ŁĄCZNIE</th>
+                </tr>
+              </thead>
+              <tbody id="httpPhasesBody">
+                <tr><td colspan="7" class="matrix-empty">Ładowanie pomiarów HTTP/TLS...</td></tr>
+              </tbody>
+            </table>
           </div>
         </div>
 

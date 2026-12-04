@@ -203,3 +203,24 @@ func TestHTTPSamplePhasePersistence(t *testing.T) {
 		t.Errorf("unexpected persisted HTTP phase timings: %+v", got)
 	}
 }
+
+func TestCalculateMOSWithBurstAndBurstRatio(t *testing.T) {
+	// Isolated losses: [0, 5, 0, 5, 0] -> 2 events / 2 bursts -> BurstR = 1.0
+	r1 := CalculateBurstRatio([]float64{0, 5, 0, 5, 0})
+	if r1 != 1.0 {
+		t.Errorf("expected BurstR=1.0 for isolated losses, got %.2f", r1)
+	}
+
+	// Bursty losses: [0, 5, 5, 5, 0] -> 3 events / 1 burst -> BurstR = 3.0
+	r3 := CalculateBurstRatio([]float64{0, 5, 5, 5, 0})
+	if r3 != 3.0 {
+		t.Errorf("expected BurstR=3.0 for 3-consecutive losses, got %.2f", r3)
+	}
+
+	mosIsolated, _, _ := CalculateMOSWithBurst(15.0, 2.0, 4.0, 1.0)
+	mosBursty, _, _ := CalculateMOSWithBurst(15.0, 2.0, 4.0, 3.0)
+	if mosBursty >= mosIsolated {
+		t.Errorf("expected bursty MOS (%.2f) < isolated MOS (%.2f) at same 4%% loss", mosBursty, mosIsolated)
+	}
+	t.Logf("MOS isolated=%.2f, bursty(BurstR=3)=%.2f", mosIsolated, mosBursty)
+}

@@ -3,6 +3,34 @@
 Wszystkie istotne zmiany w projekcie NetProbe są dokumentowane w tym pliku.
 Format bazuje na [Keep a Changelog](https://keepachangelog.com/pl/1.0.0/), a wersjonowanie na [Semantic Versioning](https://semver.org/).
 
+## [0.10.0] - 2026-12-04
+
+### Dodano
+- **Pełny Dual-Stack (IPv4 + IPv6):**
+  - Rozdzielenie zapytań DNS na rekordy `A` (`ip4`) i `AAAA` (`ip6`) oraz sond HTTP na `tcp4` / `tcp6`.
+  - Automatyczne wykrywanie obecności globalnego adresu IPv6 na hoście/kontenerze (`DetectHostIPv6Support`) oraz diagnoza stanów `DUAL_STACK_OK`, `IPV4_ONLY_HOST`, `IPV6_HANGING` (DS-Lite/RA blackhole), `IPV4_DEGRADED_IPV6_OK` i `BOTH_DOWN`.
+  - Tabela `dualstack_samples`, endpointy `GET /api/dualstack/latest`, `POST /api/dualstack/run` oraz metryki `netprobe_dualstack_*` w `/metrics`.
+- **Zaawansowana weryfikacja DNS (`RCode`, DNSSEC, Hijacking / Captive Portal):**
+  - Sonda wire-level (`golang.org/x/net/dns/dnsmessage`) z EDNS0 (`DO=1`) odczytująca `RCode`, flagę `AuthenticData` (`AD`) oraz zwrócone adresy IP.
+  - Audyt wykrywający *NXDOMAIN hijacking* (`.invalid`) oraz przekierowania na adresy prywatne / CGNAT (*Captive Portal*), z zapisem w `dns_security_audits` oraz endpointami `GET /api/dns/security`, `POST /api/dns/security/run`.
+- **Wzbogacenie MTR o numery ASN i detekcję zmian trasy (`REROUTE`):**
+  - Mapowanie IP → ASN i nazwa operatora przez Team Cymru DNS TXT z ograniczonym cache'em w pamięci (`ASNCache`, max 500 wpisów, TTL 24h) oraz pulą 4 workerów.
+  - Wyliczanie skrótu ścieżki AS-ów (`ASPathHash`) i automatyczne rejestrowanie incydentu `REROUTE` + powiadomienia Webhook przy zmianie trasy operatorskiej.
+- **Ulepszony model MOS (ITU-T G.107 z `BurstR`) & Mikro-sonda UDP / TWAMP-lite:**
+  - Wyliczanie współczynnika strat seryjnych `BurstR` (model Gilberta-Elliotta) w `GetSummaryStats` oraz uwzględnienie go w formule `Ie-eff` modelu MOS.
+  - Nowy moduł `internal/monitor/udp_probe.go` (`25` pakietów co `20 ms`) mierzący wygładzony jitter RFC 3550, straty seryjne oraz pakiety poza kolejnością (`GET /api/udp/latest`, `POST /api/udp/probe`).
+- **Detekcja zmian publicznego IP / CGNAT & opcjonalny poller SNMP v2c:**
+  - Śledzenie zmian publicznego IP w `runGeoLoop` (zdarzenie `IP_CHANGE` w `incidents` i alert webhookiem) oraz wykrywanie adresów CGNAT.
+  - Lekki klient SNMP v2c w czystym Go (`internal/monitor/snmp.go`) odczytujący liczniki błędów interfejsu routera (`ifInErrors`, `ifOutErrors`, `ifInDiscards`, `sysUpTime`) przy `snmp_enabled=1`.
+
+### Zmieniono / Poprawiono
+- **Link Contention Guard i refaktoryzacja silnika (`engine.go`):**
+  - Wstrzymywanie cykli `Ping` i `HTTP` podczas aktywnego testu Speedtest lub Bufferbloat, konsolidacja `TriggerSpeedtest`/`TriggerSpeedtestMulti`, deduplikacja zapytań IPv4 w Dual-Stack oraz wspólna szyna anomalii `recordAnomaly`.
+- **Odświeżenie interfejsu WWW (UI/UX):**
+  - Klikalny pasek zdrowia protokołów pod topologią (`PATH MTU`, `DUAL-STACK`, `DNSSEC / HIJACK`, `UDP JITTER`, `/metrics`).
+  - Wyświetlanie ścieżki AS-ów, plakietek `ASN` i odznaki `🔀 REROUTE` w tabeli MTR, tabela faz HTTP/TLS (`DNS → TCP → TLS → TTFB`) w modalu DNS oraz konfiguracja Webhooków z przyciskiem testowym w Ustawieniach.
+  - Poprawki typografii (`white-space: nowrap` dla `Mbps`/`ms`), przycinanie długich hostów w `CELE POMIAROWE`, hierarchia przycisków w nagłówku oraz dynamiczny `pointRadius` na wykresie liniowym.
+
 ## [0.9.0] - 2026-12-04
 
 ### Dodano

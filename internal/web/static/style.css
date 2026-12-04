@@ -436,6 +436,8 @@ body.noc-theme {
   font-size: 0.85rem;
   font-weight: 700;
   color: var(--accent-emerald);
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .metric-ok { color: var(--accent-emerald); }
@@ -617,11 +619,12 @@ body.noc-theme {
 }
 
 .cell-num {
-  font-size: 1.25rem;
+  font-size: clamp(0.95rem, 1.25vw, 1.2rem);
   font-weight: 700;
   color: var(--text-pure);
   line-height: 1.2;
   margin: 2px 0;
+  white-space: nowrap;
 }
 
 .cell-hint {
@@ -1474,15 +1477,15 @@ body.noc-theme {
    =================================================================== */
 
 .btn-knowledge {
-  background: rgba(56, 189, 248, 0.12);
-  border: 1px solid rgba(56, 189, 248, 0.35);
-  color: #38bdf8;
-  font-weight: 700;
+  background: rgba(15, 23, 42, 0.7);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-main);
+  font-weight: 600;
 }
 
 .btn-knowledge:hover {
-  background: rgba(56, 189, 248, 0.25);
-  border-color: #38bdf8;
+  background: rgba(56, 189, 248, 0.12);
+  border-color: rgba(56, 189, 248, 0.45);
   color: #f0f9ff;
 }
 
@@ -2443,23 +2446,23 @@ body.noc-theme {
 }
 
 .btn-history-glow {
-  background: rgba(6, 182, 212, 0.12);
-  border: 1px solid rgba(6, 182, 212, 0.35);
-  color: #38bdf8;
-  font-weight: 700;
+  background: rgba(15, 23, 42, 0.7);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-main);
+  font-weight: 600;
 }
 
 .btn-history-glow:hover {
-  background: rgba(6, 182, 212, 0.25);
-  border-color: #38bdf8;
+  background: rgba(6, 182, 212, 0.14);
+  border-color: rgba(6, 182, 212, 0.5);
   color: #ffffff;
 }
 
 .btn-pdf-export {
-  background: rgba(239, 68, 68, 0.15);
-  border: 1px solid rgba(239, 68, 68, 0.4);
-  color: #fca5a5;
-  font-weight: 700;
+  background: rgba(15, 23, 42, 0.7);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-main);
+  font-weight: 600;
 }
 
 .btn-pdf-export:hover {
@@ -3278,6 +3281,87 @@ html, body {
   .engine-compare-grid {
     grid-template-columns: 1fr;
   }
+}
+
+/* ===================================================================
+   UI Polish Sprint: Protocol Health Strip & Target List Truncation
+   =================================================================== */
+.protocol-health-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.65rem;
+  margin-top: 0.75rem;
+  padding: 0.45rem 0.75rem;
+  background: rgba(15, 23, 42, 0.55);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  border-radius: 6px;
+  font-size: 0.72rem;
+}
+
+.protocol-pills-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.65rem;
+}
+
+.proto-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.2rem 0.55rem;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.proto-pill:hover {
+  background: rgba(56, 189, 248, 0.1);
+  border-color: rgba(56, 189, 248, 0.35);
+}
+
+.proto-pill-label {
+  color: #64748b;
+}
+
+.proto-metrics-link {
+  color: #38bdf8;
+  text-decoration: none;
+  opacity: 0.85;
+  padding: 0.2rem 0.5rem;
+  border-radius: 4px;
+  border: 1px solid rgba(56, 189, 248, 0.2);
+}
+
+.proto-metrics-link:hover {
+  opacity: 1;
+  background: rgba(56, 189, 248, 0.1);
+}
+
+.switch-item {
+  gap: 0.5rem;
+}
+
+.switch-left {
+  min-width: 0;
+  overflow: hidden;
+}
+
+.switch-host,
+.switch-label {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.switch-tag-builtin,
+.btn-remove-target {
+  flex-shrink: 0;
 }
 
 .engine-card {

@@ -32,13 +32,28 @@ type PingSample struct {
 }
 
 type DNSSample struct {
-	ID         int64     `json:"id"`
-	Timestamp  time.Time `json:"timestamp"`
-	Domain     string    `json:"domain"`
-	Resolver   string    `json:"resolver"`
-	DurationMs float64   `json:"duration_ms"`
-	Success    bool      `json:"success"`
-	Error      string    `json:"error"`
+	ID          int64     `json:"id"`
+	Timestamp   time.Time `json:"timestamp"`
+	Domain      string    `json:"domain"`
+	Resolver    string    `json:"resolver"`
+	RecordType  string    `json:"record_type"`
+	DurationMs  float64   `json:"duration_ms"`
+	Success     bool      `json:"success"`
+	RCode       string    `json:"rcode"`
+	DNSSEC      bool      `json:"dnssec"`
+	ResolvedIPs string    `json:"resolved_ips"`
+	Error       string    `json:"error"`
+}
+
+type DNSSecurityAudit struct {
+	ID                     int64     `json:"id"`
+	Timestamp              time.Time `json:"timestamp"`
+	DNSSECSupported        bool      `json:"dnssec_supported"`
+	NXDOMAINHijack         bool      `json:"nxdomain_hijack"`
+	CaptivePortalSuspected bool      `json:"captive_portal_suspected"`
+	HijackDetected         bool      `json:"hijack_detected"`
+	Verdict                string    `json:"verdict"`
+	Diagnosis              string    `json:"diagnosis"`
 }
 
 type HTTPSample struct {
@@ -67,6 +82,22 @@ type PMTUDSample struct {
 	DetailsJSON       string    `json:"details_json,omitempty"`
 }
 
+type DualStackSample struct {
+	ID             int64     `json:"id"`
+	Timestamp      time.Time `json:"timestamp"`
+	IPv6Configured bool      `json:"ipv6_configured"`
+	IPv4OK         bool      `json:"ipv4_ok"`
+	IPv4PingMs     float64   `json:"ipv4_ping_ms"`
+	IPv4HTTPMs     float64   `json:"ipv4_http_ms"`
+	IPv4DNSOk      bool      `json:"ipv4_dns_ok"`
+	IPv6OK         bool      `json:"ipv6_ok"`
+	IPv6PingMs     float64   `json:"ipv6_ping_ms"`
+	IPv6HTTPMs     float64   `json:"ipv6_http_ms"`
+	IPv6DNSOk      bool      `json:"ipv6_dns_ok"`
+	Verdict        string    `json:"verdict"`
+	Diagnosis      string    `json:"diagnosis"`
+}
+
 type SpeedtestSample struct {
 	ID             int64     `json:"id"`
 	Timestamp      time.Time `json:"timestamp"`
@@ -83,12 +114,15 @@ type SpeedtestSample struct {
 }
 
 type MTRRun struct {
-	ID            int64     `json:"id"`
-	Timestamp     time.Time `json:"timestamp"`
-	Target        string    `json:"target"`
-	TriggerReason string    `json:"trigger_reason"`
-	Summary       string    `json:"summary"`
-	Hops          []MTRHop  `json:"hops,omitempty"`
+	ID              int64     `json:"id"`
+	Timestamp       time.Time `json:"timestamp"`
+	Target          string    `json:"target"`
+	TriggerReason   string    `json:"trigger_reason"`
+	Summary         string    `json:"summary"`
+	ASPath          string    `json:"as_path,omitempty"`
+	ASPathHash      string    `json:"as_path_hash,omitempty"`
+	RerouteDetected bool      `json:"reroute_detected,omitempty"`
+	Hops            []MTRHop  `json:"hops,omitempty"`
 }
 
 type MTRHop struct {
@@ -97,6 +131,8 @@ type MTRHop struct {
 	HopNum      int     `json:"hop_num"`
 	Host        string  `json:"host"`
 	IP          string  `json:"ip"`
+	ASN         string  `json:"asn,omitempty"`
+	ASOrg       string  `json:"as_org,omitempty"`
 	LossPercent float64 `json:"loss_percent"`
 	Sent        int     `json:"sent"`
 	AvgRtt      float64 `json:"avg_rtt"`
@@ -166,6 +202,7 @@ type SummaryStats struct {
 	MOSScore            float64            `json:"mos_score"`
 	MOSQuality          string             `json:"mos_quality"`
 	MOSRating           float64            `json:"mos_rating"`
+	BurstRatio          float64            `json:"burst_ratio"`
 	LatestBufferbloat   *BufferbloatSample `json:"latest_bufferbloat,omitempty"`
 }
 
@@ -360,6 +397,35 @@ func (s *Store) initSchema() error {
 	);
 	CREATE INDEX IF NOT EXISTS idx_pmtud_samples_time ON pmtud_samples(timestamp);
 
+	CREATE TABLE IF NOT EXISTS dualstack_samples (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		timestamp DATETIME NOT NULL,
+		ipv6_configured INTEGER NOT NULL,
+		ipv4_ok INTEGER NOT NULL,
+		ipv4_ping_ms REAL DEFAULT 0,
+		ipv4_http_ms REAL DEFAULT 0,
+		ipv4_dns_ok INTEGER NOT NULL,
+		ipv6_ok INTEGER NOT NULL,
+		ipv6_ping_ms REAL DEFAULT 0,
+		ipv6_http_ms REAL DEFAULT 0,
+		ipv6_dns_ok INTEGER NOT NULL,
+		verdict TEXT NOT NULL,
+		diagnosis TEXT NOT NULL
+	);
+	CREATE INDEX IF NOT EXISTS idx_dualstack_samples_time ON dualstack_samples(timestamp);
+
+	CREATE TABLE IF NOT EXISTS dns_security_audits (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		timestamp DATETIME NOT NULL,
+		dnssec_supported INTEGER NOT NULL,
+		nxdomain_hijack INTEGER NOT NULL,
+		captive_portal_suspected INTEGER NOT NULL,
+		hijack_detected INTEGER NOT NULL,
+		verdict TEXT NOT NULL,
+		diagnosis TEXT NOT NULL
+	);
+	CREATE INDEX IF NOT EXISTS idx_dns_sec_time ON dns_security_audits(timestamp);
+
 	CREATE TABLE IF NOT EXISTS speedtest_samples (
 		id INTEGER PRIMARY KEY AUTOINCREMENT,
 		timestamp DATETIME NOT NULL,
@@ -536,6 +602,17 @@ func (s *Store) initSchema() error {
 	_, _ = s.db.Exec(`ALTER TABLE http_samples ADD COLUMN tcp_connect_ms REAL DEFAULT 0`)
 	_, _ = s.db.Exec(`ALTER TABLE http_samples ADD COLUMN tls_handshake_ms REAL DEFAULT 0`)
 	_, _ = s.db.Exec(`ALTER TABLE http_samples ADD COLUMN ttfb_ms REAL DEFAULT 0`)
+	// Migration: add record_type, rcode, dnssec, resolved_ips to dns_samples
+	_, _ = s.db.Exec(`ALTER TABLE dns_samples ADD COLUMN record_type TEXT DEFAULT 'A'`)
+	_, _ = s.db.Exec(`ALTER TABLE dns_samples ADD COLUMN rcode TEXT DEFAULT ''`)
+	_, _ = s.db.Exec(`ALTER TABLE dns_samples ADD COLUMN dnssec INTEGER DEFAULT 0`)
+	_, _ = s.db.Exec(`ALTER TABLE dns_samples ADD COLUMN resolved_ips TEXT DEFAULT ''`)
+	// Migration: add ASN & AS-path columns to mtr_runs and mtr_hops
+	_, _ = s.db.Exec(`ALTER TABLE mtr_runs ADD COLUMN as_path TEXT DEFAULT ''`)
+	_, _ = s.db.Exec(`ALTER TABLE mtr_runs ADD COLUMN as_path_hash TEXT DEFAULT ''`)
+	_, _ = s.db.Exec(`ALTER TABLE mtr_runs ADD COLUMN reroute_detected INTEGER DEFAULT 0`)
+	_, _ = s.db.Exec(`ALTER TABLE mtr_hops ADD COLUMN asn TEXT DEFAULT ''`)
+	_, _ = s.db.Exec(`ALTER TABLE mtr_hops ADD COLUMN as_org TEXT DEFAULT ''`)
 	// Migration: auto-close any erroneous SPEED_DEGRADATION or stale orphaned incidents
 	_ = s.CloseStaleActiveIncidents()
 	return nil
@@ -574,21 +651,57 @@ func (s *Store) SavePingSample(sample PingSample) error {
 }
 
 func (s *Store) SaveDNSSample(sample DNSSample) error {
-	query := `INSERT INTO dns_samples (timestamp, domain, resolver, duration_ms, success, error)
-		VALUES (?, ?, ?, ?, ?, ?)`
-	successInt := 0
-	if sample.Success {
-		successInt = 1
+	recType := sample.RecordType
+	if recType == "" {
+		recType = "A"
 	}
+	query := `INSERT INTO dns_samples (timestamp, domain, resolver, record_type, duration_ms, success, rcode, dnssec, resolved_ips, error)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
 	_, err := s.db.Exec(query,
 		sample.Timestamp.Format(time.RFC3339),
 		sample.Domain,
 		sample.Resolver,
+		recType,
 		sample.DurationMs,
-		successInt,
+		boolToInt(sample.Success),
+		sample.RCode,
+		boolToInt(sample.DNSSEC),
+		sample.ResolvedIPs,
 		sample.Error,
 	)
 	return err
+}
+
+func (s *Store) SaveDNSSecurityAudit(audit DNSSecurityAudit) error {
+	query := `INSERT INTO dns_security_audits (timestamp, dnssec_supported, nxdomain_hijack, captive_portal_suspected, hijack_detected, verdict, diagnosis)
+		VALUES (?, ?, ?, ?, ?, ?, ?)`
+	_, err := s.db.Exec(query,
+		audit.Timestamp.Format(time.RFC3339),
+		boolToInt(audit.DNSSECSupported),
+		boolToInt(audit.NXDOMAINHijack),
+		boolToInt(audit.CaptivePortalSuspected),
+		boolToInt(audit.HijackDetected),
+		audit.Verdict,
+		audit.Diagnosis,
+	)
+	return err
+}
+
+func (s *Store) GetLatestDNSSecurityAudit() (*DNSSecurityAudit, error) {
+	row := s.db.QueryRow(`SELECT id, timestamp, dnssec_supported, nxdomain_hijack, captive_portal_suspected, hijack_detected, verdict, diagnosis
+		FROM dns_security_audits ORDER BY id DESC LIMIT 1`)
+	var a DNSSecurityAudit
+	var tsStr string
+	var dnssecInt, nxdInt, capInt, hijInt int
+	if err := row.Scan(&a.ID, &tsStr, &dnssecInt, &nxdInt, &capInt, &hijInt, &a.Verdict, &a.Diagnosis); err != nil {
+		return nil, err
+	}
+	a.Timestamp, _ = time.Parse(time.RFC3339, tsStr)
+	a.DNSSECSupported = (dnssecInt == 1)
+	a.NXDOMAINHijack = (nxdInt == 1)
+	a.CaptivePortalSuspected = (capInt == 1)
+	a.HijackDetected = (hijInt == 1)
+	return &a, nil
 }
 
 func (s *Store) SaveHTTPSample(sample HTTPSample) error {
@@ -683,6 +796,55 @@ func (s *Store) GetLatestPMTUDSample() (*PMTUDSample, error) {
 	return &p, nil
 }
 
+func boolToInt(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
+}
+
+func (s *Store) SaveDualStackSample(sample DualStackSample) error {
+	query := `INSERT INTO dualstack_samples (
+		timestamp, ipv6_configured, ipv4_ok, ipv4_ping_ms, ipv4_http_ms, ipv4_dns_ok,
+		ipv6_ok, ipv6_ping_ms, ipv6_http_ms, ipv6_dns_ok, verdict, diagnosis
+	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+	_, err := s.db.Exec(query,
+		sample.Timestamp.Format(time.RFC3339),
+		boolToInt(sample.IPv6Configured),
+		boolToInt(sample.IPv4OK),
+		sample.IPv4PingMs,
+		sample.IPv4HTTPMs,
+		boolToInt(sample.IPv4DNSOk),
+		boolToInt(sample.IPv6OK),
+		sample.IPv6PingMs,
+		sample.IPv6HTTPMs,
+		boolToInt(sample.IPv6DNSOk),
+		sample.Verdict,
+		sample.Diagnosis,
+	)
+	return err
+}
+
+func (s *Store) GetLatestDualStackSample() (*DualStackSample, error) {
+	row := s.db.QueryRow(`SELECT id, timestamp, ipv6_configured, ipv4_ok, ipv4_ping_ms, ipv4_http_ms, ipv4_dns_ok,
+		ipv6_ok, ipv6_ping_ms, ipv6_http_ms, ipv6_dns_ok, verdict, diagnosis
+		FROM dualstack_samples ORDER BY id DESC LIMIT 1`)
+	var d DualStackSample
+	var tsStr string
+	var v6Cfg, v4OK, v4DNS, v6OK, v6DNS int
+	if err := row.Scan(&d.ID, &tsStr, &v6Cfg, &v4OK, &d.IPv4PingMs, &d.IPv4HTTPMs, &v4DNS,
+		&v6OK, &d.IPv6PingMs, &d.IPv6HTTPMs, &v6DNS, &d.Verdict, &d.Diagnosis); err != nil {
+		return nil, err
+	}
+	d.Timestamp, _ = time.Parse(time.RFC3339, tsStr)
+	d.IPv6Configured = (v6Cfg == 1)
+	d.IPv4OK = (v4OK == 1)
+	d.IPv4DNSOk = (v4DNS == 1)
+	d.IPv6OK = (v6OK == 1)
+	d.IPv6DNSOk = (v6DNS == 1)
+	return &d, nil
+}
+
 func (s *Store) SaveSpeedtestSample(sample SpeedtestSample) error {
 	provider := sample.Provider
 	if provider == "" {
@@ -718,8 +880,8 @@ func (s *Store) SaveMTRRun(run MTRRun) (int64, error) {
 	}
 	defer tx.Rollback()
 
-	res, err := tx.Exec(`INSERT INTO mtr_runs (timestamp, target, trigger_reason, summary) VALUES (?, ?, ?, ?)`,
-		run.Timestamp.Format(time.RFC3339), run.Target, run.TriggerReason, run.Summary)
+	res, err := tx.Exec(`INSERT INTO mtr_runs (timestamp, target, trigger_reason, summary, as_path, as_path_hash, reroute_detected) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		run.Timestamp.Format(time.RFC3339), run.Target, run.TriggerReason, run.Summary, run.ASPath, run.ASPathHash, boolToInt(run.RerouteDetected))
 	if err != nil {
 		return 0, err
 	}
@@ -730,15 +892,15 @@ func (s *Store) SaveMTRRun(run MTRRun) (int64, error) {
 	}
 
 	stmt, err := tx.Prepare(`INSERT INTO mtr_hops 
-		(run_id, hop_num, host, ip, loss_percent, sent, avg_rtt, best_rtt, worst_rtt, stdev)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+		(run_id, hop_num, host, ip, asn, as_org, loss_percent, sent, avg_rtt, best_rtt, worst_rtt, stdev)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
 	if err != nil {
 		return 0, err
 	}
 	defer stmt.Close()
 
 	for _, hop := range run.Hops {
-		_, err = stmt.Exec(runID, hop.HopNum, hop.Host, hop.IP, hop.LossPercent, hop.Sent, hop.AvgRtt, hop.BestRtt, hop.WorstRtt, hop.StDev)
+		_, err = stmt.Exec(runID, hop.HopNum, hop.Host, hop.IP, hop.ASN, hop.ASOrg, hop.LossPercent, hop.Sent, hop.AvgRtt, hop.BestRtt, hop.WorstRtt, hop.StDev)
 		if err != nil {
 			return 0, err
 		}
@@ -905,8 +1067,25 @@ func (s *Store) GetSummaryStats(since time.Time) (SummaryStats, error) {
 	// DNS avg
 	_ = s.db.QueryRow(`SELECT COALESCE(AVG(duration_ms), 0) FROM dns_samples WHERE timestamp >= ? AND success = 1`, sinceStr).Scan(&stats.AvgDNSDurationMs)
 
-	// MOS Calculation (ITU-T G.107)
-	mos, quality, rating := CalculateMOS(stats.AvgPingMs, stats.AvgJitterMs, stats.AvgPacketLoss)
+	// Burst ratio (BurstR) from recent ping samples for ITU-T G.107 E-Model
+	stats.BurstRatio = 1.0
+	if stats.AvgPacketLoss > 0 {
+		bRows, bErr := s.db.Query(`SELECT packet_loss FROM ping_samples WHERE timestamp >= ? ORDER BY id DESC LIMIT 200`, sinceStr)
+		if bErr == nil {
+			var losses []float64
+			for bRows.Next() {
+				var l float64
+				if err := bRows.Scan(&l); err == nil {
+					losses = append(losses, l)
+				}
+			}
+			bRows.Close()
+			stats.BurstRatio = CalculateBurstRatio(losses)
+		}
+	}
+
+	// MOS Calculation (ITU-T G.107 with BurstR)
+	mos, quality, rating := CalculateMOSWithBurst(stats.AvgPingMs, stats.AvgJitterMs, stats.AvgPacketLoss, stats.BurstRatio)
 	stats.MOSScore = mos
 	stats.MOSQuality = quality
 	stats.MOSRating = rating
@@ -1097,7 +1276,7 @@ func (s *Store) GetRecentIncidents(limit int, classFilter string) ([]Incident, e
 }
 
 func (s *Store) GetLatestMTRRuns(limit int) ([]MTRRun, error) {
-	query := `SELECT id, timestamp, target, trigger_reason, summary FROM mtr_runs ORDER BY id DESC LIMIT ?`
+	query := `SELECT id, timestamp, target, trigger_reason, summary, COALESCE(as_path, ''), COALESCE(as_path_hash, ''), COALESCE(reroute_detected, 0) FROM mtr_runs ORDER BY id DESC LIMIT ?`
 	rows, err := s.db.Query(query, limit)
 	if err != nil {
 		return nil, err
@@ -1108,20 +1287,22 @@ func (s *Store) GetLatestMTRRuns(limit int) ([]MTRRun, error) {
 	for rows.Next() {
 		var r MTRRun
 		var timeStr string
-		if err := rows.Scan(&r.ID, &timeStr, &r.Target, &r.TriggerReason, &r.Summary); err == nil {
+		var rerouteInt int
+		if err := rows.Scan(&r.ID, &timeStr, &r.Target, &r.TriggerReason, &r.Summary, &r.ASPath, &r.ASPathHash, &rerouteInt); err == nil {
 			r.Timestamp, _ = time.Parse(time.RFC3339, timeStr)
+			r.RerouteDetected = (rerouteInt == 1)
 			runs = append(runs, r)
 		}
 	}
 
 	for i := range runs {
-		hopQuery := `SELECT id, run_id, hop_num, host, ip, loss_percent, sent, avg_rtt, best_rtt, worst_rtt, stdev
+		hopQuery := `SELECT id, run_id, hop_num, host, ip, COALESCE(asn, ''), COALESCE(as_org, ''), loss_percent, sent, avg_rtt, best_rtt, worst_rtt, stdev
 			FROM mtr_hops WHERE run_id = ? ORDER BY hop_num ASC`
 		hRows, err := s.db.Query(hopQuery, runs[i].ID)
 		if err == nil {
 			for hRows.Next() {
 				var h MTRHop
-				if err := hRows.Scan(&h.ID, &h.RunID, &h.HopNum, &h.Host, &h.IP, &h.LossPercent, &h.Sent, &h.AvgRtt, &h.BestRtt, &h.WorstRtt, &h.StDev); err == nil {
+				if err := hRows.Scan(&h.ID, &h.RunID, &h.HopNum, &h.Host, &h.IP, &h.ASN, &h.ASOrg, &h.LossPercent, &h.Sent, &h.AvgRtt, &h.BestRtt, &h.WorstRtt, &h.StDev); err == nil {
 					runs[i].Hops = append(runs[i].Hops, h)
 				}
 			}
@@ -1131,12 +1312,20 @@ func (s *Store) GetLatestMTRRuns(limit int) ([]MTRRun, error) {
 	return runs, nil
 }
 
+func (s *Store) GetLatestMTRASPathByTarget(target string) (asPath string, asPathHash string, err error) {
+	row := s.db.QueryRow(`SELECT COALESCE(as_path, ''), COALESCE(as_path_hash, '') FROM mtr_runs WHERE target = ? AND as_path_hash != '' ORDER BY id DESC LIMIT 1`, target)
+	err = row.Scan(&asPath, &asPathHash)
+	return asPath, asPathHash, err
+}
+
 func (s *Store) CleanupOldData(days int) error {
 	cutoff := time.Now().AddDate(0, 0, -days).Format(time.RFC3339)
 	_, _ = s.db.Exec(`DELETE FROM ping_samples WHERE timestamp < ?`, cutoff)
 	_, _ = s.db.Exec(`DELETE FROM dns_samples WHERE timestamp < ?`, cutoff)
 	_, _ = s.db.Exec(`DELETE FROM http_samples WHERE timestamp < ?`, cutoff)
 	_, _ = s.db.Exec(`DELETE FROM pmtud_samples WHERE timestamp < ?`, cutoff)
+	_, _ = s.db.Exec(`DELETE FROM dualstack_samples WHERE timestamp < ?`, cutoff)
+	_, _ = s.db.Exec(`DELETE FROM dns_security_audits WHERE timestamp < ?`, cutoff)
 	_, _ = s.db.Exec(`DELETE FROM speedtest_samples WHERE timestamp < ?`, cutoff)
 	_, _ = s.db.Exec(`DELETE FROM bufferbloat_samples WHERE timestamp < ?`, cutoff)
 	_, _ = s.db.Exec(`DELETE FROM audit_runs WHERE timestamp < ?`, cutoff)
@@ -1259,9 +1448,50 @@ func (s *Store) UpdateSettings(settings map[string]string) error {
 }
 
 // CalculateMOS computes Mean Opinion Score according to ITU-T G.107 VoIP E-Model
+// CalculateBurstRatio computes the Gilbert-Elliott BurstR (>= 1.0) from a sequence of packet loss samples.
+// BurstR = 1.0 means isolated random losses; BurstR > 1.0 indicates consecutive burst losses.
+func CalculateBurstRatio(losses []float64) float64 {
+	if len(losses) == 0 {
+		return 1.0
+	}
+	lossEvents := 0
+	bursts := 0
+	inBurst := false
+	for _, l := range losses {
+		if l > 0 {
+			lossEvents++
+			if !inBurst {
+				bursts++
+				inBurst = true
+			}
+		} else {
+			inBurst = false
+		}
+	}
+	if bursts == 0 || lossEvents == 0 {
+		return 1.0
+	}
+	burstR := float64(lossEvents) / float64(bursts)
+	if burstR < 1.0 {
+		burstR = 1.0
+	} else if burstR > 5.0 {
+		burstR = 5.0
+	}
+	return burstR
+}
+
 func CalculateMOS(avgRtt, jitter, packetLoss float64) (float64, string, float64) {
+	return CalculateMOSWithBurst(avgRtt, jitter, packetLoss, 1.0)
+}
+
+// CalculateMOSWithBurst computes the ITU-T G.107 E-Model R-factor and MOS score
+// incorporating the BurstR (burstiness) impairment factor Ie-eff.
+func CalculateMOSWithBurst(avgRtt, jitter, packetLoss, burstR float64) (float64, string, float64) {
 	if avgRtt <= 0 {
 		return 4.41, "KRYSTALICZNA (Idealny VoIP/E-sport)", 93.2
+	}
+	if burstR < 1.0 {
+		burstR = 1.0
 	}
 	r := 93.2
 	d := avgRtt + 2.0*jitter
@@ -1274,9 +1504,11 @@ func CalculateMOS(avgRtt, jitter, packetLoss float64) (float64, string, float64)
 
 	ie := 0.0
 	if packetLoss > 0 {
-		ie = 2.5 * packetLoss
-		if ie > 45.0 {
-			ie = 45.0
+		// ITU-T G.107 E-Model: Ie-eff = Ie + (95 - Ie) * Ppl / ((Ppl / BurstR) + Bpl)
+		const bpl = 10.0
+		ie = 95.0 * packetLoss / ((packetLoss / burstR) + bpl)
+		if ie > 65.0 {
+			ie = 65.0
 		}
 	}
 

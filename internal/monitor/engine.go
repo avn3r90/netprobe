@@ -40,6 +40,13 @@ type Engine struct {
 
 	autoMTRMu            sync.Mutex
 	recentAutoMTRTargets []string
+
+	anomalyMu         sync.Mutex
+	anomalyLastLogged map[string]time.Time
+
+	diagMu     sync.RWMutex
+	latestUDP  *UDPProbeResult
+	latestSNMP *SNMPStatus
 }
 
 func NewEngine(cfg *config.Config, store *db.Store, geoSvc *geo.Service) *Engine {
@@ -51,9 +58,10 @@ func NewEngine(cfg *config.Config, store *db.Store, geoSvc *geo.Service) *Engine
 		speedTest:   NewSpeedtestRunner(),
 		mtrSvc:      NewMTRService(),
 		bufferbloat: NewBufferbloatRunner(),
-		ringBuffer:  NewPingRingBuffer(1000, 15*time.Minute),
-		alerter:     NewAlertManager(store),
-		ctx:         ctx,
+		ringBuffer:        NewPingRingBuffer(1000, 15*time.Minute),
+		alerter:           NewAlertManager(store),
+		anomalyLastLogged: make(map[string]time.Time),
+		ctx:               ctx,
 		cancel:      cancel,
 	}
 }
@@ -91,12 +99,56 @@ func (e *Engine) HasActiveIncident() bool {
 	return e.activeIncident != nil
 }
 
+// IsBandwidthTestActive returns true when a Speedtest or Bufferbloat test is saturating the link.
+func (e *Engine) IsBandwidthTestActive() bool {
+	return e.speedTest.IsRunning() || e.bufferbloat.IsRunning()
+}
+
+// recordAnomaly logs a non-ping network anomaly (PMTUD blackhole, IPv6 hanging, DNS hijack, reroute)
+// into the incidents ledger and dispatches a webhook alert with a 30-minute per-type cooldown.
+func (e *Engine) recordAnomaly(incidentType, rootCause, alertType, severity, title, description string) {
+	e.anomalyMu.Lock()
+	if e.anomalyLastLogged == nil {
+		e.anomalyLastLogged = make(map[string]time.Time)
+	}
+	if prev, ok := e.anomalyLastLogged[incidentType]; ok && time.Since(prev) < 30*time.Minute {
+		e.anomalyMu.Unlock()
+		return
+	}
+	e.anomalyLastLogged[incidentType] = time.Now()
+	e.anomalyMu.Unlock()
+
+	now := time.Now()
+	endTime := now.Add(1 * time.Second)
+	_, _ = e.store.StartIncident(db.Incident{
+		StartTime:       now,
+		EndTime:         &endTime,
+		IncidentType:    incidentType,
+		IncidentClass:   "PERSISTENT",
+		RootCause:       rootCause,
+		Description:     description,
+		IsActive:        false,
+		DurationSeconds: 1,
+	})
+	if e.alerter != nil {
+		e.alerter.NotifyAsync(AlertEvent{
+			Type:      alertType,
+			Severity:  severity,
+			Title:     title,
+			Message:   description,
+			Timestamp: now,
+		})
+	}
+}
+
 func (e *Engine) Start() {
 	log.Println("[ENGINE] Starting network monitoring engine...")
 
 	// 1. Initial Geo refresh
-	if _, err := e.geoSvc.Refresh(); err != nil {
+	if info, err := e.geoSvc.Refresh(); err != nil {
 		log.Printf("[ENGINE] Geo initial refresh error: %v", err)
+	} else {
+		e.checkPublicIPChange(info.PublicIP)
 	}
 
 	// 2. Resolve router IP if empty
@@ -116,8 +168,11 @@ func (e *Engine) Start() {
 
 	go e.runPingLoop()
 	go e.runDNSLoop()
+	go e.runDNSSecurityLoop()
 	go e.runHTTPLoop()
 	go e.runPMTUDLoop()
+	go e.runDualStackLoop()
+	go e.runSNMPLoop()
 	go e.runGeoLoop()
 	go e.runCleanupLoop()
 	go e.runAuditLoop()
@@ -157,85 +212,14 @@ func (e *Engine) CheckTrafficSilence() (*TrafficGuardResult, error) {
 }
 
 func (e *Engine) TriggerSpeedtest(engine string) (*db.SpeedtestSample, error) {
-	if e.watchdog != nil && e.watchdog.IsHighPressure() {
-		return nil, fmt.Errorf("serwer znajduje się pod wysokim obciążeniem pamięci RAM (samoobrona aktywna, load-shedding); pomiar przepustowości odrzucony")
+	samples, err := e.TriggerSpeedtestMulti(engine)
+	if err != nil {
+		return nil, err
 	}
-
-	if engine == "" {
-		engine = e.store.GetSetting("speedtest_default_engine", "ookla")
-	}
-
-	// 1. Verify network background traffic via Traffic Guard
-	tgRes, tgErr := e.CheckTrafficSilence()
-	if tgErr != nil && tgRes != nil && !tgRes.Passed {
-		log.Printf("[TRAFFIC-GUARD] Strict block: %v", tgErr)
-		return nil, tgErr
-	}
-
-	tgStatus := "CLEAR"
-	var tgTraffic float64
-	if tgRes != nil {
-		tgStatus = tgRes.Status
-		tgTraffic = tgRes.TrafficMbps
-	}
-
-	if engine == "all" {
-		samples, err := e.speedTest.RunAll()
-		if err != nil {
-			return nil, err
-		}
-		for _, s := range samples {
-			s.TrafficGuardStatus = tgStatus
-			s.BackgroundTrafficMbps = tgTraffic
-			_ = e.store.SaveSpeedtestSample(*s)
-			e.evaluateSpeedSLA(s)
-		}
-		if len(samples) > 0 {
-			return samples[0], nil
-		}
+	if len(samples) == 0 {
 		return nil, fmt.Errorf("no speedtest results")
 	}
-
-	// Try requested engine with automatic fallback cascade: ookla -> cloudflare -> fast
-	var sample *db.SpeedtestSample
-	var err error
-
-	enginesToTry := []string{engine}
-	if engine == "ookla" {
-		enginesToTry = append(enginesToTry, "cloudflare", "fast")
-	} else if engine == "cloudflare" {
-		enginesToTry = append(enginesToTry, "ookla", "fast")
-	} else if engine == "fast" {
-		enginesToTry = append(enginesToTry, "cloudflare", "ookla")
-	}
-
-	for _, eng := range enginesToTry {
-		sample, err = e.speedTest.Run(eng, "")
-		if err == nil && sample != nil {
-			if eng != engine {
-				log.Printf("[SPEEDTEST] Silnik domyślny '%s' nie powiódł się, ale silnik zapasowy '%s' zakończył pomiar sukcesem (↓%.1f / ↑%.1f Mbps)",
-					engine, eng, sample.DownloadMbps, sample.UploadMbps)
-			}
-			break
-		}
-		log.Printf("[SPEEDTEST] Silnik '%s' zwrócił błąd: %v", eng, err)
-	}
-
-	if sample == nil {
-		return nil, fmt.Errorf("pomiar przepustowości nie powiódł się (ostatni błąd: %v)", err)
-	}
-
-	sample.TrafficGuardStatus = tgStatus
-	sample.BackgroundTrafficMbps = tgTraffic
-
-	if err := e.store.SaveSpeedtestSample(*sample); err != nil {
-		log.Printf("[ENGINE] Failed to save speedtest sample: %v", err)
-	}
-
-	// Evaluate SLA degradation vs contract nominal speed
-	e.evaluateSpeedSLA(sample)
-
-	return sample, nil
+	return samples[0], nil
 }
 
 func (e *Engine) TriggerSpeedtestMulti(engine string) ([]*db.SpeedtestSample, error) {
@@ -275,12 +259,43 @@ func (e *Engine) TriggerSpeedtestMulti(engine string) ([]*db.SpeedtestSample, er
 		return samples, nil
 	}
 
-	// Use single TriggerSpeedtest with fallback
-	s, err := e.TriggerSpeedtest(engine)
-	if err != nil {
-		return nil, err
+	// Try requested engine with automatic fallback cascade: ookla -> cloudflare -> fast
+	var sample *db.SpeedtestSample
+	var err error
+
+	enginesToTry := []string{engine}
+	switch engine {
+	case "ookla":
+		enginesToTry = append(enginesToTry, "cloudflare", "fast")
+	case "cloudflare":
+		enginesToTry = append(enginesToTry, "ookla", "fast")
+	case "fast":
+		enginesToTry = append(enginesToTry, "cloudflare", "ookla")
 	}
-	return []*db.SpeedtestSample{s}, nil
+
+	for _, eng := range enginesToTry {
+		sample, err = e.speedTest.Run(eng, "")
+		if err == nil && sample != nil {
+			if eng != engine {
+				log.Printf("[SPEEDTEST] Silnik domyślny '%s' nie powiódł się, ale silnik zapasowy '%s' zakończył pomiar sukcesem (↓%.1f / ↑%.1f Mbps)",
+					engine, eng, sample.DownloadMbps, sample.UploadMbps)
+			}
+			break
+		}
+		log.Printf("[SPEEDTEST] Silnik '%s' zwrócił błąd: %v", eng, err)
+	}
+
+	if sample == nil {
+		return nil, fmt.Errorf("pomiar przepustowości nie powiódł się (ostatni błąd: %v)", err)
+	}
+
+	sample.TrafficGuardStatus = tgStatus
+	sample.BackgroundTrafficMbps = tgTraffic
+	if err := e.store.SaveSpeedtestSample(*sample); err != nil {
+		log.Printf("[ENGINE] Failed to save speedtest sample: %v", err)
+	}
+	e.evaluateSpeedSLA(sample)
+	return []*db.SpeedtestSample{sample}, nil
 }
 
 func (e *Engine) evaluateSpeedSLA(sample *db.SpeedtestSample) {
@@ -338,10 +353,53 @@ func (e *Engine) TriggerMTR(target string, reason string) (*db.MTRRun, error) {
 	if err != nil {
 		return nil, err
 	}
+
+	EnrichMTRHopsWithASN(run.Hops)
+	e.evaluateMTRRouteChange(run)
+
 	if _, err := e.store.SaveMTRRun(*run); err != nil {
 		log.Printf("[ENGINE] Failed to save MTR run: %v", err)
 	}
 	return run, nil
+}
+
+func (e *Engine) evaluateMTRRouteChange(run *db.MTRRun) {
+	if run == nil {
+		return
+	}
+	run.ASPath, run.ASPathHash = ComputeASPath(run.Hops)
+	if run.ASPathHash == "" {
+		return
+	}
+
+	prevPath, prevHash, err := e.store.GetLatestMTRASPathByTarget(run.Target)
+	if err == nil && prevHash != "" && prevHash != run.ASPathHash {
+		run.RerouteDetected = true
+		desc := fmt.Sprintf("Wykryto zmianę ścieżki AS (REROUTE) do %s: [%s] -> [%s]", run.Target, prevPath, run.ASPath)
+		log.Printf("[MTR-REROUTE] ⚠️ %s", desc)
+
+		now := time.Now()
+		endTime := now.Add(1 * time.Second)
+		_, _ = e.store.StartIncident(db.Incident{
+			StartTime:       now,
+			EndTime:         &endTime,
+			IncidentType:    "REROUTE",
+			IncidentClass:   "PERSISTENT",
+			RootCause:       "ISP_WAN",
+			Description:     desc,
+			IsActive:        false,
+			DurationSeconds: 1,
+		})
+		if e.alerter != nil {
+			e.alerter.NotifyAsync(AlertEvent{
+				Type:      "MTR_REROUTE",
+				Severity:  "warning",
+				Title:     fmt.Sprintf("NetProbe BGP/MTR // Zmiana trasy do %s", run.Target),
+				Message:   desc,
+				Timestamp: now,
+			})
+		}
+	}
 }
 
 // GetNextAutoMTRTarget selects the target for automated MTR tests following the rule:
@@ -555,6 +613,12 @@ type targetInfo struct {
 }
 
 func (e *Engine) executePingCycle() {
+	// Link Contention Guard: avoid polluting latency/loss telemetry while Speedtest or Bufferbloat saturates the link
+	if e.IsBandwidthTestActive() {
+		log.Println("[ENGINE] Pominięto cykl Ping: aktywny pomiar przepustowości / Bufferbloat (Link Contention Guard)")
+		return
+	}
+
 	testMode := e.store.GetSetting("test_mode", "all")
 	var targets []targetInfo
 
@@ -940,6 +1004,9 @@ func (e *Engine) executeHTTPCycle(httpSem chan struct{}) {
 	if e.watchdog != nil && e.watchdog.IsHighPressure() {
 		return
 	}
+	if e.IsBandwidthTestActive() {
+		return
+	}
 
 	urls := []string{
 		"https://www.google.com",
@@ -1036,6 +1103,10 @@ func (e *Engine) TriggerPMTUD(target string) (*db.PMTUDSample, error) {
 	}
 	if res.BlackholeDetected {
 		log.Printf("[PMTUD] ⚠️ %s", res.Diagnosis)
+		if res.Status == "BLACKHOLE_DETECTED" || res.Status == "TUNNEL_REDUCED" {
+			e.recordAnomaly("PMTUD_BLACKHOLE", "ISP_WAN", "PMTUD_BLACKHOLE", "warning",
+				fmt.Sprintf("NetProbe PMTUD // Ograniczone MTU (%d B)", res.DetectedMTU), res.Diagnosis)
+		}
 	} else {
 		log.Printf("[PMTUD] %s", res.Diagnosis)
 	}
@@ -1066,6 +1137,208 @@ func (e *Engine) runPMTUDLoop() {
 	}
 }
 
+func (e *Engine) TriggerDualStack() (*db.DualStackSample, error) {
+	if e.watchdog != nil && e.watchdog.IsHighPressure() {
+		return nil, fmt.Errorf("serwer znajduje się pod wysokim obciążeniem pamięci RAM (samoobrona aktywna, load-shedding); test Dual-Stack odrzucony")
+	}
+
+	var res DualStackResult
+	// Deduplication: if host is IPv4-only and we have a fresh IPv4 ping sample in RingBuffer, reuse it instead of duplicating probes
+	if !DetectHostIPv6Support() && e.ringBuffer != nil {
+		if agg, ok := e.ringBuffer.GetAggregates("8.8.8.8"); ok && time.Since(agg.LastUpdated) < 5*time.Minute && agg.PacketLoss < 50 {
+			var latestHTTPMs float64
+			var latestHTTPOK bool
+			if httpSamples, err := e.store.GetLatestHTTPSamples(3); err == nil && len(httpSamples) > 0 {
+				latestHTTPMs = httpSamples[0].DurationMs
+				latestHTTPOK = httpSamples[0].Success
+			} else {
+				h := RunHTTPCheckNetwork("https://www.google.com", "tcp4", 5*time.Second)
+				latestHTTPMs = h.DurationMs
+				latestHTTPOK = h.Success
+			}
+			v6DNS := RunDNSCheckByType("google.com", "8.8.8.8", "ip6")
+			res = EvaluateDualStack(false, true, agg.AvgRtt, latestHTTPOK, latestHTTPMs, true, false, 0, false, 0, v6DNS.Success)
+		} else {
+			res = RunDualStackCheck()
+		}
+	} else {
+		res = RunDualStackCheck()
+	}
+
+	sample := res.ToSample()
+	if err := e.store.SaveDualStackSample(sample); err != nil {
+		log.Printf("[ENGINE] Failed to save Dual-Stack sample: %v", err)
+	}
+	if res.Verdict == "IPV6_HANGING" || res.Verdict == "IPV4_DEGRADED_IPV6_OK" || res.Verdict == "BOTH_DOWN" {
+		log.Printf("[DUAL-STACK] ⚠️ [%s] %s", res.Verdict, res.Diagnosis)
+		e.recordAnomaly(res.Verdict, "ISP_WAN", "DUAL_STACK", "warning",
+			fmt.Sprintf("NetProbe Dual-Stack // %s", res.Verdict), res.Diagnosis)
+	} else {
+		log.Printf("[DUAL-STACK] [%s] %s", res.Verdict, res.Diagnosis)
+	}
+	return &sample, nil
+}
+
+func (e *Engine) TriggerDNSSecurityAudit() (*db.DNSSecurityAudit, error) {
+	if e.watchdog != nil && e.watchdog.IsHighPressure() {
+		return nil, fmt.Errorf("serwer znajduje się pod wysokim obciążeniem pamięci RAM (samoobrona aktywna, load-shedding); audyt DNS odrzucony")
+	}
+	res := RunDNSSecurityAudit()
+	sample := res.ToSample()
+	if err := e.store.SaveDNSSecurityAudit(sample); err != nil {
+		log.Printf("[ENGINE] Failed to save DNS security audit: %v", err)
+	}
+	if res.HijackDetected {
+		log.Printf("[DNS-SEC] ⚠️ [%s] %s", res.Verdict, res.Diagnosis)
+		e.recordAnomaly(res.Verdict, "ISP_WAN", "DNS_SECURITY", "critical",
+			fmt.Sprintf("NetProbe DNS // %s", res.Verdict), res.Diagnosis)
+	} else {
+		log.Printf("[DNS-SEC] [%s] %s", res.Verdict, res.Diagnosis)
+	}
+	return &sample, nil
+}
+
+func (e *Engine) runDNSSecurityLoop() {
+	go func() {
+		select {
+		case <-e.ctx.Done():
+			return
+		case <-time.After(12 * time.Second):
+			_, _ = e.TriggerDNSSecurityAudit()
+		}
+	}()
+
+	ticker := time.NewTicker(15 * time.Minute)
+	defer ticker.Stop()
+
+	for {
+		select {
+		case <-e.ctx.Done():
+			return
+		case <-ticker.C:
+			_, _ = e.TriggerDNSSecurityAudit()
+		}
+	}
+}
+
+func (e *Engine) runDualStackLoop() {
+	go func() {
+		select {
+		case <-e.ctx.Done():
+			return
+		case <-time.After(15 * time.Second):
+			_, _ = e.TriggerDualStack()
+		}
+	}()
+
+	ticker := time.NewTicker(5 * time.Minute)
+	defer ticker.Stop()
+
+	for {
+		select {
+		case <-e.ctx.Done():
+			return
+		case <-ticker.C:
+			_, _ = e.TriggerDualStack()
+		}
+	}
+}
+
+func (e *Engine) TriggerUDPProbe(target string) (*UDPProbeResult, error) {
+	if e.watchdog != nil && e.watchdog.IsHighPressure() {
+		return nil, fmt.Errorf("serwer znajduje się pod wysokim obciążeniem pamięci RAM (samoobrona aktywna, load-shedding); test UDP odrzucony")
+	}
+	if target == "" {
+		target = "8.8.8.8"
+	}
+	res := RunUDPJitterProbe(target, 25, 20*time.Millisecond)
+	e.diagMu.Lock()
+	e.latestUDP = &res
+	e.diagMu.Unlock()
+	log.Printf("[UDP-PROBE] %s", res.Summary())
+	return &res, nil
+}
+
+func (e *Engine) GetLatestUDPProbe() *UDPProbeResult {
+	e.diagMu.RLock()
+	defer e.diagMu.RUnlock()
+	if e.latestUDP == nil {
+		return nil
+	}
+	cp := *e.latestUDP
+	return &cp
+}
+
+func (e *Engine) TriggerSNMPPoll() (*SNMPStatus, error) {
+	host := strings.TrimSpace(e.store.GetSetting("snmp_host", ""))
+	if host == "" {
+		host = e.cfg.RouterIP
+	}
+	if host == "" {
+		return nil, fmt.Errorf("brak skonfigurowanego adresu snmp_host ani ROUTER_IP")
+	}
+	comm := e.store.GetSetting("snmp_community", "public")
+	ifIdx := 1
+	if idxStr := e.store.GetSetting("snmp_if_index", "1"); idxStr != "" {
+		if n, err := strconv.Atoi(idxStr); err == nil && n > 0 {
+			ifIdx = n
+		}
+	}
+	st := PollSNMPv2c(host, comm, ifIdx, 2*time.Second)
+	e.diagMu.Lock()
+	e.latestSNMP = &st
+	e.diagMu.Unlock()
+	return &st, nil
+}
+
+func (e *Engine) GetLatestSNMP() *SNMPStatus {
+	e.diagMu.RLock()
+	defer e.diagMu.RUnlock()
+	if e.latestSNMP == nil {
+		return nil
+	}
+	cp := *e.latestSNMP
+	return &cp
+}
+
+func (e *Engine) runSNMPLoop() {
+	ticker := time.NewTicker(60 * time.Second)
+	defer ticker.Stop()
+
+	for {
+		select {
+		case <-e.ctx.Done():
+			return
+		case <-ticker.C:
+			if e.store.GetSetting("snmp_enabled", "0") != "1" {
+				continue
+			}
+			if e.watchdog != nil && e.watchdog.IsHighPressure() {
+				continue
+			}
+			_, _ = e.TriggerSNMPPoll()
+		}
+	}
+}
+
+func (e *Engine) checkPublicIPChange(newIP string) {
+	newIP = strings.TrimSpace(newIP)
+	if newIP == "" || e.store == nil {
+		return
+	}
+	prevIP := strings.TrimSpace(e.store.GetSetting("last_public_ip", ""))
+	if prevIP != "" && prevIP != newIP {
+		desc := fmt.Sprintf("Wykryto zmianę publicznego adresu IP: %s -> %s (możliwy restart sesji PPPoE / przełączenie na łącze zapasowe).", prevIP, newIP)
+		if IsBogonOrPrivateIP(newIP) {
+			desc += " Uwaga: nowy adres należy do puli prywatnej / CGNAT."
+		}
+		log.Printf("[GEO] ⚠️ %s", desc)
+		e.recordAnomaly("IP_CHANGE", "ISP_WAN", "IP_CHANGE", "warning",
+			fmt.Sprintf("NetProbe IP // Zmiana publicznego IP (%s -> %s)", prevIP, newIP), desc)
+	}
+	_ = e.store.SetSetting("last_public_ip", newIP)
+}
+
 func (e *Engine) runGeoLoop() {
 	ticker := time.NewTicker(30 * time.Minute)
 	defer ticker.Stop()
@@ -1075,7 +1348,9 @@ func (e *Engine) runGeoLoop() {
 		case <-e.ctx.Done():
 			return
 		case <-ticker.C:
-			_, _ = e.geoSvc.Refresh()
+			if info, err := e.geoSvc.Refresh(); err == nil {
+				e.checkPublicIPChange(info.PublicIP)
+			}
 		}
 	}
 }

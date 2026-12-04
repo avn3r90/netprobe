@@ -175,6 +175,38 @@ function setupEventListeners() {
   document.getElementById('setNominalDown').addEventListener('input', updateCalcLivePreview);
   const btnTestTG = document.getElementById('btnTestTrafficGuard');
   if (btnTestTG) btnTestTG.addEventListener('click', testTrafficGuardLive);
+  const btnTestWH = document.getElementById('btnTestWebhook');
+  if (btnTestWH) btnTestWH.addEventListener('click', testWebhookLive);
+
+  // Protocol Health Strip on-demand triggers
+  const pMtu = document.getElementById('protoMtuWrap');
+  if (pMtu) pMtu.addEventListener('click', async () => {
+    const badge = document.getElementById('protoMtuBadge');
+    if (badge) badge.innerText = 'Sondowanie...';
+    await fetch('/api/pmtud/run', { method: 'POST' });
+    await fetchProtocolHealth();
+  });
+  const pDs = document.getElementById('protoDualStackWrap');
+  if (pDs) pDs.addEventListener('click', async () => {
+    const badge = document.getElementById('protoDualStackBadge');
+    if (badge) badge.innerText = 'Sprawdzanie...';
+    await fetch('/api/dualstack/run', { method: 'POST' });
+    await fetchProtocolHealth();
+  });
+  const pDns = document.getElementById('protoDnsSecWrap');
+  if (pDns) pDns.addEventListener('click', async () => {
+    const badge = document.getElementById('protoDnsSecBadge');
+    if (badge) badge.innerText = 'Audyt...';
+    await fetch('/api/dns/security/run', { method: 'POST' });
+    await fetchProtocolHealth();
+  });
+  const pUdp = document.getElementById('protoUdpWrap');
+  if (pUdp) pUdp.addEventListener('click', async () => {
+    const badge = document.getElementById('protoUdpBadge');
+    if (badge) badge.innerText = 'Testowanie...';
+    await fetch('/api/udp/probe', { method: 'POST' });
+    await fetchProtocolHealth();
+  });
 
   // Ping Stats Grid Layout Toggle (1 Rząd vs 2 Rzędy 4x2)
   const btnGrid8 = document.getElementById('btnStatsGrid8');
@@ -522,8 +554,116 @@ async function refreshAll() {
     fetchTargets(),
     fetchSettings(),
     fetchBufferbloatHistory(),
-    fetchDNSComparison()
+    fetchDNSComparison(),
+    fetchProtocolHealth()
   ]);
+}
+
+async function fetchProtocolHealth() {
+  try {
+    const [pmtudRes, dsRes, dnsSecRes, udpRes, httpRes] = await Promise.all([
+      fetch('/api/pmtud/latest').then(r => r.json()).catch(() => null),
+      fetch('/api/dualstack/latest').then(r => r.json()).catch(() => null),
+      fetch('/api/dns/security').then(r => r.json()).catch(() => null),
+      fetch('/api/udp/latest').then(r => r.json()).catch(() => null),
+      fetch('/api/http/latest?limit=6').then(r => r.json()).catch(() => null)
+    ]);
+
+    const mtuBadge = document.getElementById('protoMtuBadge');
+    if (mtuBadge && pmtudRes) {
+      if (pmtudRes.status === 'PENDING') {
+        mtuBadge.innerText = 'Oczekiwanie...';
+        mtuBadge.style.color = '#64748b';
+      } else if (pmtudRes.detected_mtu >= 1500) {
+        mtuBadge.innerText = `${pmtudRes.detected_mtu} B (OK)`;
+        mtuBadge.style.color = '#10b981';
+      } else if (pmtudRes.detected_mtu > 0) {
+        mtuBadge.innerText = `${pmtudRes.detected_mtu} B (${pmtudRes.status})`;
+        mtuBadge.style.color = '#f59e0b';
+      } else {
+        mtuBadge.innerText = pmtudRes.status || 'BLACKHOLE';
+        mtuBadge.style.color = '#ef4444';
+      }
+      if (pmtudRes.diagnosis) mtuBadge.title = pmtudRes.diagnosis;
+    }
+
+    const dsBadge = document.getElementById('protoDualStackBadge');
+    if (dsBadge && dsRes) {
+      if (dsRes.status === 'PENDING') {
+        dsBadge.innerText = 'Oczekiwanie...';
+        dsBadge.style.color = '#64748b';
+      } else if (dsRes.verdict === 'DUAL_STACK_OK') {
+        dsBadge.innerText = 'IPv4 + IPv6 OK';
+        dsBadge.style.color = '#10b981';
+      } else if (dsRes.verdict === 'IPV4_ONLY_HOST') {
+        dsBadge.innerText = 'IPv4 OK (brak IPv6 na hoście)';
+        dsBadge.style.color = '#38bdf8';
+      } else if (dsRes.verdict === 'IPV6_HANGING') {
+        dsBadge.innerText = '⚠️ IPv6 WISI (Blackhole)';
+        dsBadge.style.color = '#ef4444';
+      } else {
+        dsBadge.innerText = dsRes.verdict || '--';
+        dsBadge.style.color = '#f59e0b';
+      }
+      if (dsRes.diagnosis) dsBadge.title = dsRes.diagnosis;
+    }
+
+    const dnsBadge = document.getElementById('protoDnsSecBadge');
+    if (dnsBadge && dnsSecRes) {
+      if (dnsSecRes.verdict === 'PENDING') {
+        dnsBadge.innerText = 'Oczekiwanie...';
+        dnsBadge.style.color = '#64748b';
+      } else if (dnsSecRes.hijack_detected) {
+        dnsBadge.innerText = `🚨 ${dnsSecRes.verdict}`;
+        dnsBadge.style.color = '#ef4444';
+      } else if (dnsSecRes.dnssec_supported) {
+        dnsBadge.innerText = 'DNSSEC OK (Czysty)';
+        dnsBadge.style.color = '#10b981';
+      } else {
+        dnsBadge.innerText = 'Brak AD (Brak hijacking)';
+        dnsBadge.style.color = '#f59e0b';
+      }
+      if (dnsSecRes.diagnosis) dnsBadge.title = dnsSecRes.diagnosis;
+    }
+
+    const udpBadge = document.getElementById('protoUdpBadge');
+    if (udpBadge && udpRes) {
+      if (udpRes.status === 'PENDING') {
+        udpBadge.innerText = 'Kliknij test';
+        udpBadge.style.color = '#94a3b8';
+      } else {
+        const lossStr = (udpRes.packet_loss_percent || 0).toFixed(1);
+        const jitStr = (udpRes.jitter_ms || 0).toFixed(2);
+        udpBadge.innerText = `±${jitStr} ms (${lossStr}% strat)`;
+        udpBadge.style.color = udpRes.packet_loss_percent > 2 ? '#ef4444' : '#10b981';
+        udpBadge.title = `Wysłano: ${udpRes.packets_sent}, Odebrano: ${udpRes.packets_received}, OOO: ${udpRes.out_of_order_count}, Burst: ${udpRes.max_burst_loss}`;
+      }
+    }
+
+    const httpBody = document.getElementById('httpPhasesBody');
+    if (httpBody && Array.isArray(httpRes)) {
+      if (httpRes.length === 0) {
+        httpBody.innerHTML = '<tr><td colspan="7" class="matrix-empty">Brak zarejestrowanych próbek HTTP/TLS.</td></tr>';
+      } else {
+        httpBody.innerHTML = httpRes.map(h => {
+          const stColor = h.success ? '#10b981' : '#ef4444';
+          return `
+            <tr>
+              <td class="mono" style="color:#f1f5f9;">${h.url}</td>
+              <td class="mono" style="color:${stColor}; font-weight:700;">${h.status_code || 'ERR'}</td>
+              <td class="mono" style="color:#94a3b8;">${(h.dns_ms || 0).toFixed(1)} ms</td>
+              <td class="mono" style="color:#38bdf8;">${(h.tcp_connect_ms || 0).toFixed(1)} ms</td>
+              <td class="mono" style="color:#a855f7;">${(h.tls_handshake_ms || 0).toFixed(1)} ms</td>
+              <td class="mono" style="color:#10b981;">${(h.ttfb_ms || 0).toFixed(1)} ms</td>
+              <td class="mono" style="color:#f1f5f9; font-weight:700;">${(h.duration_ms || 0).toFixed(1)} ms</td>
+            </tr>
+          `;
+        }).join('');
+      }
+    }
+  } catch (err) {
+    console.error('Protocol health fetch error:', err);
+  }
 }
 
 // 1. Telemetry Status & Visual Topology
@@ -672,12 +812,15 @@ async function fetchSummary() {
       document.getElementById('kpiDNS').innerText = `-- ms`;
     }
 
-    // MOS VoIP & Gaming Score (ITU-T G.107)
+    // MOS VoIP & Gaming Score (ITU-T G.107 with BurstR)
     if (data.mos_score !== undefined) {
       const mosEl = document.getElementById('kpiMos');
       const mosQualEl = document.getElementById('kpiMosQuality');
       if (mosEl) mosEl.innerText = `${data.mos_score.toFixed(1)} / 4.5`;
-      if (mosQualEl) mosQualEl.innerText = `Klasa: ${data.mos_quality || 'Obliczanie...'}`;
+      if (mosQualEl) {
+        const burstNote = (data.burst_ratio && data.burst_ratio > 1.05) ? ` • BurstR: ${data.burst_ratio.toFixed(1)}x` : '';
+        mosQualEl.innerText = `Klasa: ${data.mos_quality || 'Obliczanie...'}${burstNote}`;
+      }
     }
 
     // Latest Bufferbloat Sample in KPI Ribbon
@@ -1086,12 +1229,13 @@ function renderPingChart() {
       customData.push(e.custom);
     });
 
+    const dynPointRadius = labels.length <= 3 ? 3 : 0;
     pingChart.data.labels = labels;
     pingChart.data.datasets = [
-      { label: 'Router domowy', data: routerData, borderColor: '#10b981', backgroundColor: 'rgba(16, 185, 129, 0.05)', tension: 0.15, pointRadius: 0, pointHitRadius: 6, borderWidth: 2, spanGaps: true, fill: false },
-      { label: 'Najbliższy węzeł', data: nearestData, borderColor: '#38bdf8', backgroundColor: 'rgba(56, 189, 248, 0.05)', tension: 0.15, pointRadius: 0, pointHitRadius: 6, borderWidth: 2, spanGaps: true, fill: false },
-      { label: 'Internet (8.8.8.8)', data: dnsData, borderColor: '#a855f7', backgroundColor: 'rgba(168, 85, 247, 0.05)', tension: 0.15, pointRadius: 0, pointHitRadius: 6, borderWidth: 2, spanGaps: true, fill: false },
-      { label: 'Własne cele', data: customData, borderColor: '#f59e0b', backgroundColor: 'rgba(245, 158, 11, 0.05)', tension: 0.15, pointRadius: 0, pointHitRadius: 6, borderWidth: 1.5, borderDash: [3, 3], spanGaps: true, fill: false }
+      { label: 'Router domowy', data: routerData, borderColor: '#10b981', backgroundColor: 'rgba(16, 185, 129, 0.05)', tension: 0.15, pointRadius: dynPointRadius, pointHitRadius: 6, borderWidth: 2, spanGaps: true, fill: false },
+      { label: 'Najbliższy węzeł', data: nearestData, borderColor: '#38bdf8', backgroundColor: 'rgba(56, 189, 248, 0.05)', tension: 0.15, pointRadius: dynPointRadius, pointHitRadius: 6, borderWidth: 2, spanGaps: true, fill: false },
+      { label: 'Internet (8.8.8.8)', data: dnsData, borderColor: '#a855f7', backgroundColor: 'rgba(168, 85, 247, 0.05)', tension: 0.15, pointRadius: dynPointRadius, pointHitRadius: 6, borderWidth: 2, spanGaps: true, fill: false },
+      { label: 'Własne cele', data: customData, borderColor: '#f59e0b', backgroundColor: 'rgba(245, 158, 11, 0.05)', tension: 0.15, pointRadius: dynPointRadius, pointHitRadius: 6, borderWidth: 1.5, borderDash: [3, 3], spanGaps: true, fill: false }
     ];
     pingChart.update();
   }
@@ -1345,11 +1489,17 @@ async function fetchMTR() {
               if (h.hop_num === 1) diag = '🏠 Router domowy (LAN)';
               else if (h.hop_num <= 3) diag = '🏢 Brama dostępowa ISP';
               else if (h.hop_num === run.hops.length) diag = '🎯 Cel docelowy';
+              if (h.as_org) {
+                diag += ` <span style="color:#64748b;">(${h.as_org})</span>`;
+              }
+              const asnPill = h.asn
+                ? `<span style="margin-left:0.4rem; padding:1px 5px; border-radius:3px; font-size:0.68rem; background:rgba(56,189,248,0.12); color:#38bdf8; border:1px solid rgba(56,189,248,0.25);">${h.asn}</span>`
+                : '';
 
               return `
                 <tr>
                   <td><strong style="color: #38bdf8;">#${String(h.hop_num).padStart(2, '0')}</strong></td>
-                  <td style="color: #f1f5f9; font-weight: 500;">${h.host || h.ip || '*'}</td>
+                  <td style="color: #f1f5f9; font-weight: 500;">${h.host || h.ip || '*'}${asnPill}</td>
                   <td class="${lossClass}">${h.loss_percent.toFixed(1)}%</td>
                   <td style="color: #808a9d;">${h.sent || 3}</td>
                   <td style="color: #10b981; font-weight: 700;">${h.avg_rtt > 0 ? h.avg_rtt.toFixed(1) + ' ms' : '*'}</td>
@@ -1360,6 +1510,13 @@ async function fetchMTR() {
               `;
             }).join('')
           : '<tr><td colspan="8" class="matrix-empty">Brak szczegółów przeskoków.</td></tr>';
+
+        const rerouteBadge = run.reroute_detected
+          ? `<span class="mtr-sum-status" style="background:rgba(245,158,11,0.2);color:#fbbf24;border:1px solid rgba(245,158,11,0.4);">🔀 REROUTE</span>`
+          : '';
+        const asPathBar = run.as_path
+          ? `<div class="mono" style="font-size:0.7rem; color:#94a3b8; padding:0.35rem 0.65rem; margin-bottom:0.4rem; background:rgba(15,23,42,0.5); border-radius:4px;">🌐 Ścieżka AS: <strong style="color:#38bdf8;">${run.as_path}</strong></div>`
+          : '';
 
         // Use user's expanded state - DO NOT auto-expand on periodic refreshes
         const isExpanded = expandedMtrRuns.has(run.id);
@@ -1377,10 +1534,12 @@ async function fetchMTR() {
               </div>
               <div class="mtr-sum-right">
                 <span class="mtr-sum-hops mono">${hopsCount} przeskoków</span>
+                ${rerouteBadge}
                 ${statusBadge}
               </div>
             </div>
             <div class="mtr-row-details ${isHidden}" id="mtrDetails_${run.id}">
+              ${asPathBar}
               <div class="matrix-table-wrap">
                 <table class="matrix-table">
                   <thead>
@@ -1471,7 +1630,7 @@ async function fetchTargets() {
 
       return `
         <div class="switch-item">
-          <div style="display: flex; align-items: center;">
+          <div style="display: flex; align-items: center; min-width: 0; flex: 1;">
             <input type="checkbox" class="target-check-toggle" ${isChecked} onchange="toggleTarget(${t.id || 0}, '${t.host}', ${t.builtin}, this.checked)" title="Włącz lub wyłącz ten cel z próbkowania">
             <div class="switch-left">
               <span class="switch-host">${t.host}</span>
@@ -1882,6 +2041,15 @@ function openSettingsModal(isFirstRun = false) {
     const tgMode = document.getElementById('setTrafficGuardMode');
     if (tgMode) tgMode.value = s.traffic_guard_mode || 'warn';
 
+    const whEnabled = document.getElementById('setWebhookEnabled');
+    if (whEnabled) whEnabled.value = (s.webhook_enabled === '1' ? '1' : '0');
+    const whType = document.getElementById('setWebhookType');
+    if (whType) whType.value = s.webhook_type || 'auto';
+    const whUrl = document.getElementById('setWebhookUrl');
+    if (whUrl) whUrl.value = s.webhook_url || '';
+    const whCd = document.getElementById('setWebhookCooldown');
+    if (whCd) whCd.value = s.webhook_cooldown_sec || '120';
+
     updateCalcLivePreview();
   }
   openModal('modalSettings');
@@ -1919,6 +2087,28 @@ async function testTrafficGuardLive() {
   }
 }
 
+async function testWebhookLive() {
+  const resultEl = document.getElementById('webhookTestResult');
+  const btn = document.getElementById('btnTestWebhook');
+  if (!resultEl) return;
+
+  if (btn) btn.disabled = true;
+  resultEl.innerHTML = '<span style="color:#38bdf8;">Wysyłanie testowego powiadomienia...</span>';
+  try {
+    const res = await fetch('/api/alerts/test', { method: 'POST' });
+    const data = await res.json();
+    if (res.ok) {
+      resultEl.innerHTML = '<span style="color:#10b981;">✅ Powiadomienie testowe wysłane pomyślnie!</span>';
+    } else {
+      resultEl.innerHTML = `<span style="color:#f87171;">❌ ${data.error || 'Błąd wysyłki webhooka'}</span>`;
+    }
+  } catch (err) {
+    resultEl.innerHTML = `<span style="color:#f87171;">Błąd testu webhooka: ${err.message}</span>`;
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
 async function saveSettings(e) {
   e.preventDefault();
   const payload = {
@@ -1939,6 +2129,10 @@ async function saveSettings(e) {
     traffic_guard_enabled: (document.getElementById('setTrafficGuardEnabled') ? document.getElementById('setTrafficGuardEnabled').value : '1') || '1',
     traffic_guard_threshold_mbps: (document.getElementById('setTrafficGuardThreshold') ? document.getElementById('setTrafficGuardThreshold').value : '2.0') || '2.0',
     traffic_guard_mode: (document.getElementById('setTrafficGuardMode') ? document.getElementById('setTrafficGuardMode').value : 'warn') || 'warn',
+    webhook_enabled: (document.getElementById('setWebhookEnabled') ? document.getElementById('setWebhookEnabled').value : '0') || '0',
+    webhook_type: (document.getElementById('setWebhookType') ? document.getElementById('setWebhookType').value : 'auto') || 'auto',
+    webhook_url: (document.getElementById('setWebhookUrl') ? document.getElementById('setWebhookUrl').value.trim() : ''),
+    webhook_cooldown_sec: (document.getElementById('setWebhookCooldown') ? document.getElementById('setWebhookCooldown').value : '120') || '120',
     mtr_default_target: (document.getElementById('setMtrTarget') ? document.getElementById('setMtrTarget').value.trim() : '8.8.8.8') || '8.8.8.8',
     auto_mtr_mode: (document.getElementById('setAutoMtrMode') ? document.getElementById('setAutoMtrMode').value : 'failed') || 'failed',
     is_configured: '1',

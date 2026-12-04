@@ -52,7 +52,42 @@ var coldHTTPClient = &http.Client{
 	},
 }
 
+// RunHTTPCheckNetwork runs a cold HTTP/TLS probe forced over "tcp4" (IPv4) or "tcp6" (IPv6).
+func RunHTTPCheckNetwork(targetURL string, network string, timeout time.Duration) HTTPResult {
+	if network != "tcp4" && network != "tcp6" {
+		return RunHTTPCheck(targetURL, timeout)
+	}
+	transport := &http.Transport{
+		Proxy: http.ProxyFromEnvironment,
+		DialContext: func(ctx context.Context, _, addr string) (net.Conn, error) {
+			d := net.Dialer{Timeout: 5 * time.Second, KeepAlive: -1}
+			return d.DialContext(ctx, network, addr)
+		},
+		DisableKeepAlives:     true,
+		ForceAttemptHTTP2:     true,
+		TLSHandshakeTimeout:   5 * time.Second,
+		ResponseHeaderTimeout: 5 * time.Second,
+		ExpectContinueTimeout: 1 * time.Second,
+	}
+	client := &http.Client{
+		Transport: transport,
+		Timeout:   timeout,
+		CheckRedirect: func(req *http.Request, via []*http.Request) error {
+			if len(via) >= 5 {
+				return http.ErrUseLastResponse
+			}
+			return nil
+		},
+	}
+	defer transport.CloseIdleConnections()
+	return runHTTPWithClient(client, targetURL, timeout)
+}
+
 func RunHTTPCheck(targetURL string, timeout time.Duration) HTTPResult {
+	return runHTTPWithClient(coldHTTPClient, targetURL, timeout)
+}
+
+func runHTTPWithClient(client *http.Client, targetURL string, timeout time.Duration) HTTPResult {
 	start := time.Now()
 	res := HTTPResult{
 		URL: targetURL,
@@ -133,7 +168,7 @@ func RunHTTPCheck(targetURL string, timeout time.Duration) HTTPResult {
 	}
 	req.Header.Set("User-Agent", "NetProbe/1.0 (+network-health-monitor)")
 
-	resp, err := coldHTTPClient.Do(req)
+	resp, err := client.Do(req)
 	duration := time.Since(start)
 	res.DurationMs = float64(duration.Microseconds()) / 1000.0
 

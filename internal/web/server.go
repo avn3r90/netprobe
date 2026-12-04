@@ -67,9 +67,17 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /api/bufferbloat/history", s.handleBufferbloatHistory)
 	s.mux.HandleFunc("POST /api/bufferbloat/run", s.handleTriggerBufferbloat)
 	s.mux.HandleFunc("GET /api/dns/comparison", s.handleDNSComparison)
+	s.mux.HandleFunc("GET /api/dns/security", s.handleLatestDNSSecurity)
+	s.mux.HandleFunc("POST /api/dns/security/run", s.handleTriggerDNSSecurity)
 	s.mux.HandleFunc("GET /api/http/latest", s.handleLatestHTTP)
 	s.mux.HandleFunc("GET /api/pmtud/latest", s.handleLatestPMTUD)
 	s.mux.HandleFunc("POST /api/pmtud/run", s.handleTriggerPMTUD)
+	s.mux.HandleFunc("GET /api/dualstack/latest", s.handleLatestDualStack)
+	s.mux.HandleFunc("POST /api/dualstack/run", s.handleTriggerDualStack)
+	s.mux.HandleFunc("GET /api/udp/latest", s.handleLatestUDP)
+	s.mux.HandleFunc("POST /api/udp/probe", s.handleTriggerUDP)
+	s.mux.HandleFunc("GET /api/snmp/latest", s.handleLatestSNMP)
+	s.mux.HandleFunc("POST /api/snmp/poll", s.handleTriggerSNMP)
 	s.mux.HandleFunc("POST /api/alerts/test", s.handleTestAlert)
 	s.mux.HandleFunc("GET /metrics", s.handlePrometheusMetrics)
 	s.mux.HandleFunc("POST /api/geo/refresh", s.handleGeoRefresh)
@@ -235,6 +243,82 @@ func (s *Server) handleTestAlert(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"status": "sent"})
+}
+
+func (s *Server) handleLatestDualStack(w http.ResponseWriter, r *http.Request) {
+	sample, err := s.store.GetLatestDualStackSample()
+	if err != nil {
+		writeJSON(w, http.StatusOK, map[string]interface{}{"status": "PENDING"})
+		return
+	}
+	writeJSON(w, http.StatusOK, sample)
+}
+
+func (s *Server) handleTriggerDualStack(w http.ResponseWriter, r *http.Request) {
+	sample, err := s.engine.TriggerDualStack()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, sample)
+}
+
+func (s *Server) handleLatestDNSSecurity(w http.ResponseWriter, r *http.Request) {
+	audit, err := s.store.GetLatestDNSSecurityAudit()
+	if err != nil {
+		writeJSON(w, http.StatusOK, map[string]interface{}{"verdict": "PENDING"})
+		return
+	}
+	writeJSON(w, http.StatusOK, audit)
+}
+
+func (s *Server) handleTriggerDNSSecurity(w http.ResponseWriter, r *http.Request) {
+	audit, err := s.engine.TriggerDNSSecurityAudit()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, audit)
+}
+
+func (s *Server) handleLatestUDP(w http.ResponseWriter, r *http.Request) {
+	res := s.engine.GetLatestUDPProbe()
+	if res == nil {
+		writeJSON(w, http.StatusOK, map[string]interface{}{"status": "PENDING"})
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+func (s *Server) handleTriggerUDP(w http.ResponseWriter, r *http.Request) {
+	target := r.URL.Query().Get("target")
+	if target == "" {
+		target = "8.8.8.8"
+	}
+	res, err := s.engine.TriggerUDPProbe(target)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+func (s *Server) handleLatestSNMP(w http.ResponseWriter, r *http.Request) {
+	st := s.engine.GetLatestSNMP()
+	if st == nil {
+		writeJSON(w, http.StatusOK, map[string]interface{}{"status": "DISABLED_OR_PENDING"})
+		return
+	}
+	writeJSON(w, http.StatusOK, st)
+}
+
+func (s *Server) handleTriggerSNMP(w http.ResponseWriter, r *http.Request) {
+	st, err := s.engine.TriggerSNMPPoll()
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, st)
 }
 
 func (s *Server) handleIncidents(w http.ResponseWriter, r *http.Request) {

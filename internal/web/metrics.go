@@ -46,6 +46,10 @@ func (s *Server) handlePrometheusMetrics(w http.ResponseWriter, r *http.Request)
 		b.WriteString("# TYPE netprobe_summary_mos_score gauge\n")
 		fmt.Fprintf(&b, "netprobe_summary_mos_score %.2f\n", stats.MOSScore)
 
+		b.WriteString("# HELP netprobe_summary_burst_ratio 24h packet loss burst ratio (BurstR >= 1.0).\n")
+		b.WriteString("# TYPE netprobe_summary_burst_ratio gauge\n")
+		fmt.Fprintf(&b, "netprobe_summary_burst_ratio %.2f\n", stats.BurstRatio)
+
 		b.WriteString("# HELP netprobe_summary_dns_duration_ms 24h average DNS resolution time in milliseconds.\n")
 		b.WriteString("# TYPE netprobe_summary_dns_duration_ms gauge\n")
 		fmt.Fprintf(&b, "netprobe_summary_dns_duration_ms %.3f\n", stats.AvgDNSDurationMs)
@@ -134,6 +138,68 @@ func (s *Server) handlePrometheusMetrics(w http.ResponseWriter, r *http.Request)
 		b.WriteString("# HELP netprobe_pmtud_blackhole_detected 1 if Path MTU reduction or blackhole was detected.\n")
 		b.WriteString("# TYPE netprobe_pmtud_blackhole_detected gauge\n")
 		fmt.Fprintf(&b, "netprobe_pmtud_blackhole_detected{target=\"%s\"} %d\n", t, bh)
+	}
+
+	// 4b. Latest Dual-Stack (IPv4 / IPv6) status
+	if ds, err := s.store.GetLatestDualStackSample(); err == nil && ds != nil {
+		v4ok, v6cfg, v6ok, v6hang := 0, 0, 0, 0
+		if ds.IPv4OK {
+			v4ok = 1
+		}
+		if ds.IPv6Configured {
+			v6cfg = 1
+		}
+		if ds.IPv6OK {
+			v6ok = 1
+		}
+		if ds.Verdict == "IPV6_HANGING" {
+			v6hang = 1
+		}
+		b.WriteString("# HELP netprobe_dualstack_ipv4_ok 1 if IPv4 path is healthy.\n")
+		b.WriteString("# TYPE netprobe_dualstack_ipv4_ok gauge\n")
+		fmt.Fprintf(&b, "netprobe_dualstack_ipv4_ok %d\n", v4ok)
+
+		b.WriteString("# HELP netprobe_dualstack_ipv6_configured 1 if host/container has a global IPv6 address.\n")
+		b.WriteString("# TYPE netprobe_dualstack_ipv6_configured gauge\n")
+		fmt.Fprintf(&b, "netprobe_dualstack_ipv6_configured %d\n", v6cfg)
+
+		b.WriteString("# HELP netprobe_dualstack_ipv6_ok 1 if IPv6 path is healthy.\n")
+		b.WriteString("# TYPE netprobe_dualstack_ipv6_ok gauge\n")
+		fmt.Fprintf(&b, "netprobe_dualstack_ipv6_ok %d\n", v6ok)
+
+		b.WriteString("# HELP netprobe_dualstack_ipv6_hanging 1 if host has IPv6 configured but IPv6 connectivity fails while IPv4 works.\n")
+		b.WriteString("# TYPE netprobe_dualstack_ipv6_hanging gauge\n")
+		fmt.Fprintf(&b, "netprobe_dualstack_ipv6_hanging %d\n", v6hang)
+	}
+
+	// 4c. Latest DNS Security Audit (DNSSEC & Hijacking)
+	if dnsSec, err := s.store.GetLatestDNSSecurityAudit(); err == nil && dnsSec != nil {
+		secOK, hij := 0, 0
+		if dnsSec.DNSSECSupported {
+			secOK = 1
+		}
+		if dnsSec.HijackDetected {
+			hij = 1
+		}
+		b.WriteString("# HELP netprobe_dns_dnssec_ok 1 if DNSSEC AuthenticData (AD) flag was verified.\n")
+		b.WriteString("# TYPE netprobe_dns_dnssec_ok gauge\n")
+		fmt.Fprintf(&b, "netprobe_dns_dnssec_ok %d\n", secOK)
+
+		b.WriteString("# HELP netprobe_dns_hijack_detected 1 if NXDOMAIN hijacking or captive portal interception was detected.\n")
+		b.WriteString("# TYPE netprobe_dns_hijack_detected gauge\n")
+		fmt.Fprintf(&b, "netprobe_dns_hijack_detected %d\n", hij)
+	}
+
+	// 4d. Latest SNMP router telemetry (when enabled)
+	if snmpSt := s.engine.GetLatestSNMP(); snmpSt != nil && snmpSt.Reachable {
+		h := escapePromLabel(snmpSt.Host)
+		b.WriteString("# HELP netprobe_snmp_if_in_errors Router interface inbound errors counter.\n")
+		b.WriteString("# TYPE netprobe_snmp_if_in_errors counter\n")
+		fmt.Fprintf(&b, "netprobe_snmp_if_in_errors{host=\"%s\",if_index=\"%d\"} %d\n", h, snmpSt.InterfaceIdx, snmpSt.IfInErrors)
+
+		b.WriteString("# HELP netprobe_snmp_if_out_errors Router interface outbound errors counter.\n")
+		b.WriteString("# TYPE netprobe_snmp_if_out_errors counter\n")
+		fmt.Fprintf(&b, "netprobe_snmp_if_out_errors{host=\"%s\",if_index=\"%d\"} %d\n", h, snmpSt.InterfaceIdx, snmpSt.IfOutErrors)
 	}
 
 	// 5. Incident & Watchdog state

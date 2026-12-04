@@ -1,4 +1,4 @@
-# NetProbe (`v0.9.0`)
+# NetProbe (`v0.10.0`)
 
 Samohostowana konsola telemetrii i diagnostyki sieciowej (NOC) w Go do ciągłego monitorowania opóźnień (ICMP Ping, SmokePing), stabilności (Jitter, Packet Loss, MOS), przepustowości SLA (Ookla, Cloudflare, Fast.com), tras MTR oraz dostępności DNS/HTTP. Pełna historia zmian znajduje się w [`./CHANGELOG.md`](./CHANGELOG.md).
 
@@ -118,9 +118,11 @@ sudo ./netprobe
 | `GOGC` | `100` | Agresywność odśmiecacza pamięci Go |
 | `TZ` | `Europe/Warsaw` | Strefa czasowa dla wykresów, logów i raportów PDF |
 
-## Ostatnie wydanie (`v0.9.0` – 2026-12-04)
+## Ostatnie wydanie (`v0.10.0` – 2026-12-04)
 
-- **Rozbicie faz HTTP/TLS (`httptrace`):** zimna sonda (`DisableKeepAlives`) mierząca osobno `DNS`, `TCP Connect`, `TLS Handshake` i `TTFB` + endpoint `GET /api/http/latest`.
-- **Sonda TCP Ping i detekcja ICMP Rate-Limitingu:** równoległa weryfikacja TCP (`443`/`80`/`53`) przy 100% strat ICMP eliminująca fałszywe incydenty `OUTAGE`.
-- **Path MTU Discovery (PMTUD Blackhole):** okresowa sonda ICMP z flagą `DF` (`1500`..`1280 B`) wykrywająca PPPoE `1492 B` i tunele VPN (`GET /api/pmtud/latest`, `POST /api/pmtud/run`).
-- **Push Webhooki + Prometheus `/metrics`:** powiadomienia z histerezą (ntfy, Discord, Slack, Telegram, generic) oraz metryki OpenMetrics pod adresem `/metrics`.
+- **Pełny Dual-Stack (IPv4 + IPv6):** rozdzielenie testów DNS (`A` vs `AAAA`), HTTP (`tcp4`/`tcp6`) oraz automatyczne wykrywanie zawieszonego IPv6 (`IPV6_HANGING` / DS-Lite blackhole) z deduplikacją próbek IPv4.
+- **Zaawansowana weryfikacja DNS (DNSSEC & Hijacking):** wire-level sonda EDNS0 (`RCode`, flaga `AD` DNSSEC), wykrywanie *NXDOMAIN hijacking* i *Captive Portali* (`GET /api/dns/security`).
+- **MTR z numerami ASN i detekcją `REROUTE`:** mapowanie IP → ASN/Operator (Team Cymru DNS TXT z ograniczonym cache'em 500 wpisów), skrót ścieżki AS-ów i automatyczne zdarzenia `REROUTE` przy zmianie trasy.
+- **Ulepszony model MOS (ITU-T G.107 z `BurstR`) & Mikro-sonda UDP / TWAMP-lite:** uwzględnienie strat seryjnych (*burstiness*) w MOS oraz szybki strumień UDP (`25x20ms`) mierzący jitter RFC 3550 i kolejność pakietów (`POST /api/udp/probe`).
+- **Detekcja zmian publicznego IP / CGNAT & SNMP v2c:** alertowanie przy zmianie WAN IP oraz lekki poller MIB-II SNMP v2c dla routera (`snmp_enabled=1`).
+- **Link Contention Guard & Odświeżenie UI/UX:** wstrzymywanie lekkich cykli Ping/HTTP podczas Speedtestu/Bufferbloat, klikalny pasek zdrowia protokołów (`PATH MTU`, `DUAL-STACK`, `DNSSEC`, `UDP JITTER`, `/metrics`), podgląd faz HTTP/TLS (`DNS→TCP→TLS→TTFB`), konfiguracja Webhooków w Ustawieniach oraz poprawki typografii KPI i `CELE POMIAROWE`.
