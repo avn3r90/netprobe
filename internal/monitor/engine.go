@@ -26,6 +26,7 @@ type Engine struct {
 	bufferbloat *BufferbloatRunner
 	ringBuffer  *PingRingBuffer
 	watchdog    *system.Watchdog
+	alerter     *AlertManager
 
 	ctx    context.Context
 	cancel context.CancelFunc
@@ -51,6 +52,7 @@ func NewEngine(cfg *config.Config, store *db.Store, geoSvc *geo.Service) *Engine
 		mtrSvc:      NewMTRService(),
 		bufferbloat: NewBufferbloatRunner(),
 		ringBuffer:  NewPingRingBuffer(1000, 15*time.Minute),
+		alerter:     NewAlertManager(store),
 		ctx:         ctx,
 		cancel:      cancel,
 	}
@@ -79,6 +81,16 @@ func (e *Engine) GetWatchdog() *system.Watchdog {
 	return e.watchdog
 }
 
+func (e *Engine) GetAlerter() *AlertManager {
+	return e.alerter
+}
+
+func (e *Engine) HasActiveIncident() bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.activeIncident != nil
+}
+
 func (e *Engine) Start() {
 	log.Println("[ENGINE] Starting network monitoring engine...")
 
@@ -105,6 +117,7 @@ func (e *Engine) Start() {
 	go e.runPingLoop()
 	go e.runDNSLoop()
 	go e.runHTTPLoop()
+	go e.runPMTUDLoop()
 	go e.runGeoLoop()
 	go e.runCleanupLoop()
 	go e.runAuditLoop()
@@ -300,6 +313,15 @@ func (e *Engine) evaluateSpeedSLA(sample *db.SpeedtestSample) {
 				DurationSeconds: 20,
 			})
 			log.Printf("[SLA] >>> WYKRYTO ZANIŻONĄ PRZEPUSTOWOŚĆ (NARUSZENIE SLA): %s", desc)
+			if e.alerter != nil {
+				e.alerter.NotifyAsync(AlertEvent{
+					Type:      "SLA_DEGRADATION",
+					Severity:  "warning",
+					Title:     fmt.Sprintf("NetProbe SLA // Spadek przepustowości (%.1f Mbps)", sample.DownloadMbps),
+					Message:   desc,
+					Timestamp: sample.Timestamp,
+				})
+			}
 		}
 	}
 }
@@ -621,6 +643,36 @@ func (e *Engine) executePingCycle() {
 	}
 	wg.Wait()
 
+	// Parallel TCP Ping verification for external targets that failed ICMP (detects ICMP Rate-Limiting / CoPP)
+	var tcpWg sync.WaitGroup
+	for i := range results {
+		if results[i].TargetType != "router" && (!results[i].Success || results[i].PacketLoss >= 80.0) {
+			tcpWg.Add(1)
+			go func(idx int) {
+				defer tcpWg.Done()
+				pingSem <- struct{}{}
+				defer func() { <-pingSem }()
+
+				if ok, port, tcpRtt := VerifyICMPRateLimit(results[idx].Target, 1500*time.Millisecond); ok {
+					results[idx].ICMPRateLimited = true
+					results[idx].TCPVerified = true
+					results[idx].TCPPort = port
+					results[idx].TCPRttMs = tcpRtt
+					results[idx].Success = true
+					results[idx].PacketLoss = 0
+					results[idx].RttMinMs = tcpRtt
+					results[idx].RttAvgMs = tcpRtt
+					results[idx].RttMaxMs = tcpRtt
+					results[idx].RttP50Ms = tcpRtt
+					results[idx].RttP95Ms = tcpRtt
+					log.Printf("[PING] [TCP-VERIFY] Host %s nie odpowiada na ICMP, ale TCP/%d odpowiada (%.1f ms) -> ICMP Rate-Limiting / blokada ICMP (brak awarii)",
+						results[idx].Target, port, tcpRtt)
+				}
+			}(i)
+		}
+	}
+	tcpWg.Wait()
+
 	// Save all samples and analyze
 	cycleTime := time.Now()
 	var routerResult, wanResult *PingResult
@@ -682,6 +734,14 @@ func (e *Engine) evaluateIncident(results []PingResult, router *PingResult, wan 
 			continue
 		}
 		totalExternal++
+		if r.ICMPRateLimited {
+			// ICMP was dropped/rate-limited, but TCP handshake succeeded cleanly: not an outage
+			if r.TCPRttMs > pingThreshold {
+				highPingTargets = append(highPingTargets, fmt.Sprintf("%s [TCP/%d] (%.1f ms)", r.Target, r.TCPPort, r.TCPRttMs))
+				failedHosts = append(failedHosts, r.Target)
+			}
+			continue
+		}
 		if !r.Success || r.PacketLoss >= 80.0 {
 			failedExternal++
 			failedTargets = append(failedTargets, fmt.Sprintf("%s (100%% strat - 3/3 pakiety utracone)", r.Target))
@@ -791,6 +851,15 @@ func (e *Engine) evaluateIncident(results []PingResult, router *PingResult, wan 
 				e.activeIncident.IncidentClass = "PERSISTENT"
 				_ = e.store.UpdateActiveIncidentClass(e.activeIncident.ID, "PERSISTENT")
 				log.Printf("[INCIDENT] >>> Zdarzenie #%d trwa już %d s - zakwalifikowano jako TRWAŁA AWARIA (>%d min)", e.activeIncident.ID, activeSec, threshMin)
+				if e.alerter != nil {
+					e.alerter.NotifyAsync(AlertEvent{
+						Type:      "INCIDENT_PERSISTENT",
+						Severity:  "critical",
+						Title:     fmt.Sprintf("NetProbe ALARM // Trwała awaria #%d (%s - %s)", e.activeIncident.ID, e.activeIncident.IncidentType, e.activeIncident.RootCause),
+						Message:   fmt.Sprintf("%s (czas trwania: %d s)", e.activeIncident.Description, activeSec),
+						Timestamp: now,
+					})
+				}
 			}
 		}
 	} else {
@@ -799,6 +868,15 @@ func (e *Engine) evaluateIncident(results []PingResult, router *PingResult, wan 
 			durationSec := int64(now.Sub(e.activeIncident.StartTime).Seconds())
 			_ = e.store.ResolveIncident(e.activeIncident.ID, now, durationSec)
 			log.Printf("[INCIDENT] <<< ROZWIĄZANO ZDARZENIE #%d po %d sekundach (Klasa: %s).", e.activeIncident.ID, durationSec, e.activeIncident.IncidentClass)
+			if e.alerter != nil && e.activeIncident.IncidentClass == "PERSISTENT" {
+				e.alerter.NotifyAsync(AlertEvent{
+					Type:      "INCIDENT_RESOLVED",
+					Severity:  "resolved",
+					Title:     fmt.Sprintf("NetProbe OK // Zdarzenie #%d rozwiązane (%s)", e.activeIncident.ID, e.activeIncident.IncidentType),
+					Message:   fmt.Sprintf("Połączenie wróciło do normy po %d s przestoju. Przyczyna: %s.", durationSec, e.activeIncident.RootCause),
+					Timestamp: now,
+				})
+			}
 			e.activeIncident = nil
 		}
 	}
@@ -940,6 +1018,50 @@ func (e *Engine) runSpeedtestLoop() {
 			if err != nil {
 				log.Printf("[ENGINE] Scheduled speedtest error: %v", err)
 			}
+		}
+	}
+}
+
+func (e *Engine) TriggerPMTUD(target string) (*db.PMTUDSample, error) {
+	if e.watchdog != nil && e.watchdog.IsHighPressure() {
+		return nil, fmt.Errorf("serwer znajduje się pod wysokim obciążeniem pamięci RAM (samoobrona aktywna, load-shedding); test PMTUD odrzucony")
+	}
+	if target == "" {
+		target = "8.8.8.8"
+	}
+	res := RunPMTUDCheck(target, 2*time.Second)
+	sample := res.ToSample()
+	if err := e.store.SavePMTUDSample(sample); err != nil {
+		log.Printf("[ENGINE] Failed to save PMTUD sample: %v", err)
+	}
+	if res.BlackholeDetected {
+		log.Printf("[PMTUD] ⚠️ %s", res.Diagnosis)
+	} else {
+		log.Printf("[PMTUD] %s", res.Diagnosis)
+	}
+	return &sample, nil
+}
+
+func (e *Engine) runPMTUDLoop() {
+	// Initial PMTUD check ~10s after boot
+	go func() {
+		select {
+		case <-e.ctx.Done():
+			return
+		case <-time.After(10 * time.Second):
+			_, _ = e.TriggerPMTUD("8.8.8.8")
+		}
+	}()
+
+	ticker := time.NewTicker(30 * time.Minute)
+	defer ticker.Stop()
+
+	for {
+		select {
+		case <-e.ctx.Done():
+			return
+		case <-ticker.C:
+			_, _ = e.TriggerPMTUD("8.8.8.8")
 		}
 	}
 }

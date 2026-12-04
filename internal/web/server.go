@@ -67,6 +67,11 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /api/bufferbloat/history", s.handleBufferbloatHistory)
 	s.mux.HandleFunc("POST /api/bufferbloat/run", s.handleTriggerBufferbloat)
 	s.mux.HandleFunc("GET /api/dns/comparison", s.handleDNSComparison)
+	s.mux.HandleFunc("GET /api/http/latest", s.handleLatestHTTP)
+	s.mux.HandleFunc("GET /api/pmtud/latest", s.handleLatestPMTUD)
+	s.mux.HandleFunc("POST /api/pmtud/run", s.handleTriggerPMTUD)
+	s.mux.HandleFunc("POST /api/alerts/test", s.handleTestAlert)
+	s.mux.HandleFunc("GET /metrics", s.handlePrometheusMetrics)
 	s.mux.HandleFunc("POST /api/geo/refresh", s.handleGeoRefresh)
 	s.mux.HandleFunc("GET /api/export/csv", s.handleExportCSV)
 	s.mux.HandleFunc("GET /api/audit/history", s.handleAuditHistory)
@@ -179,6 +184,57 @@ func (s *Server) handleSpeedtests(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeJSON(w, http.StatusOK, tests)
+}
+
+func (s *Server) handleLatestHTTP(w http.ResponseWriter, r *http.Request) {
+	limitStr := r.URL.Query().Get("limit")
+	limit := 20
+	if l, err := strconv.Atoi(limitStr); err == nil && l > 0 {
+		limit = l
+	}
+
+	samples, err := s.store.GetLatestHTTPSamples(limit)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+
+	writeJSON(w, http.StatusOK, samples)
+}
+
+func (s *Server) handleLatestPMTUD(w http.ResponseWriter, r *http.Request) {
+	sample, err := s.store.GetLatestPMTUDSample()
+	if err != nil {
+		writeJSON(w, http.StatusOK, map[string]interface{}{"status": "PENDING"})
+		return
+	}
+	writeJSON(w, http.StatusOK, sample)
+}
+
+func (s *Server) handleTriggerPMTUD(w http.ResponseWriter, r *http.Request) {
+	target := r.URL.Query().Get("target")
+	if target == "" {
+		target = "8.8.8.8"
+	}
+	sample, err := s.engine.TriggerPMTUD(target)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, sample)
+}
+
+func (s *Server) handleTestAlert(w http.ResponseWriter, r *http.Request) {
+	alerter := s.engine.GetAlerter()
+	if alerter == nil {
+		writeError(w, http.StatusInternalServerError, "alert manager not initialized")
+		return
+	}
+	if err := alerter.SendTest(); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"status": "sent"})
 }
 
 func (s *Server) handleIncidents(w http.ResponseWriter, r *http.Request) {

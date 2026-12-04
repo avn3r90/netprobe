@@ -167,3 +167,39 @@ func TestBoundedPingSeriesAndDownsampling(t *testing.T) {
 		t.Fatalf("CheckpointWAL failed: %v", err)
 	}
 }
+
+func TestHTTPSamplePhasePersistence(t *testing.T) {
+	tmpDir := t.TempDir()
+	store, err := NewStore(tmpDir)
+	if err != nil {
+		t.Fatalf("NewStore failed: %v", err)
+	}
+	defer store.Close()
+
+	sample := HTTPSample{
+		Timestamp:      time.Now(),
+		URL:            "https://www.google.com",
+		StatusCode:     200,
+		DurationMs:     95.2,
+		DNSMs:          10.1,
+		TCPConnectMs:   15.2,
+		TLSHandshakeMs: 30.3,
+		TTFBMs:         39.6,
+		Success:        true,
+	}
+	if err := store.SaveHTTPSample(sample); err != nil {
+		t.Fatalf("SaveHTTPSample failed: %v", err)
+	}
+
+	samples, err := store.GetLatestHTTPSamples(5)
+	if err != nil {
+		t.Fatalf("GetLatestHTTPSamples failed: %v", err)
+	}
+	if len(samples) != 1 {
+		t.Fatalf("expected 1 sample, got %d", len(samples))
+	}
+	got := samples[0]
+	if got.DNSMs != 10.1 || got.TCPConnectMs != 15.2 || got.TLSHandshakeMs != 30.3 || got.TTFBMs != 39.6 {
+		t.Errorf("unexpected persisted HTTP phase timings: %+v", got)
+	}
+}

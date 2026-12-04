@@ -42,13 +42,29 @@ type DNSSample struct {
 }
 
 type HTTPSample struct {
-	ID         int64     `json:"id"`
-	Timestamp  time.Time `json:"timestamp"`
-	URL        string    `json:"url"`
-	StatusCode int       `json:"status_code"`
-	DurationMs float64   `json:"duration_ms"`
-	Success    bool      `json:"success"`
-	Error      string    `json:"error"`
+	ID             int64     `json:"id"`
+	Timestamp      time.Time `json:"timestamp"`
+	URL            string    `json:"url"`
+	StatusCode     int       `json:"status_code"`
+	DurationMs     float64   `json:"duration_ms"`
+	DNSMs          float64   `json:"dns_ms"`
+	TCPConnectMs   float64   `json:"tcp_connect_ms"`
+	TLSHandshakeMs float64   `json:"tls_handshake_ms"`
+	TTFBMs         float64   `json:"ttfb_ms"`
+	Success        bool      `json:"success"`
+	Error          string    `json:"error"`
+}
+
+type PMTUDSample struct {
+	ID                int64     `json:"id"`
+	Timestamp         time.Time `json:"timestamp"`
+	Target            string    `json:"target"`
+	DetectedMTU       int       `json:"detected_mtu"`
+	BaselineOK        bool      `json:"baseline_ok"`
+	BlackholeDetected bool      `json:"blackhole_detected"`
+	Status            string    `json:"status"`
+	Diagnosis         string    `json:"diagnosis"`
+	DetailsJSON       string    `json:"details_json,omitempty"`
 }
 
 type SpeedtestSample struct {
@@ -322,10 +338,27 @@ func (s *Store) initSchema() error {
 		url TEXT NOT NULL,
 		status_code INTEGER NOT NULL,
 		duration_ms REAL NOT NULL,
+		dns_ms REAL DEFAULT 0,
+		tcp_connect_ms REAL DEFAULT 0,
+		tls_handshake_ms REAL DEFAULT 0,
+		ttfb_ms REAL DEFAULT 0,
 		success INTEGER NOT NULL,
 		error TEXT
 	);
 	CREATE INDEX IF NOT EXISTS idx_http_samples_time ON http_samples(timestamp);
+
+	CREATE TABLE IF NOT EXISTS pmtud_samples (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		timestamp DATETIME NOT NULL,
+		target TEXT NOT NULL,
+		detected_mtu INTEGER NOT NULL,
+		baseline_ok INTEGER NOT NULL,
+		blackhole_detected INTEGER NOT NULL,
+		status TEXT NOT NULL,
+		diagnosis TEXT NOT NULL,
+		details_json TEXT DEFAULT ''
+	);
+	CREATE INDEX IF NOT EXISTS idx_pmtud_samples_time ON pmtud_samples(timestamp);
 
 	CREATE TABLE IF NOT EXISTS speedtest_samples (
 		id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -498,6 +531,11 @@ func (s *Store) initSchema() error {
 	// Migration: add rtt_p50 and rtt_p95 columns to ping_samples if existing DB didn't have them
 	_, _ = s.db.Exec(`ALTER TABLE ping_samples ADD COLUMN rtt_p50 REAL DEFAULT 0`)
 	_, _ = s.db.Exec(`ALTER TABLE ping_samples ADD COLUMN rtt_p95 REAL DEFAULT 0`)
+	// Migration: add HTTP/TLS phase timing columns to http_samples
+	_, _ = s.db.Exec(`ALTER TABLE http_samples ADD COLUMN dns_ms REAL DEFAULT 0`)
+	_, _ = s.db.Exec(`ALTER TABLE http_samples ADD COLUMN tcp_connect_ms REAL DEFAULT 0`)
+	_, _ = s.db.Exec(`ALTER TABLE http_samples ADD COLUMN tls_handshake_ms REAL DEFAULT 0`)
+	_, _ = s.db.Exec(`ALTER TABLE http_samples ADD COLUMN ttfb_ms REAL DEFAULT 0`)
 	// Migration: auto-close any erroneous SPEED_DEGRADATION or stale orphaned incidents
 	_ = s.CloseStaleActiveIncidents()
 	return nil
@@ -554,8 +592,8 @@ func (s *Store) SaveDNSSample(sample DNSSample) error {
 }
 
 func (s *Store) SaveHTTPSample(sample HTTPSample) error {
-	query := `INSERT INTO http_samples (timestamp, url, status_code, duration_ms, success, error)
-		VALUES (?, ?, ?, ?, ?, ?)`
+	query := `INSERT INTO http_samples (timestamp, url, status_code, duration_ms, dns_ms, tcp_connect_ms, tls_handshake_ms, ttfb_ms, success, error)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
 	successInt := 0
 	if sample.Success {
 		successInt = 1
@@ -565,10 +603,84 @@ func (s *Store) SaveHTTPSample(sample HTTPSample) error {
 		sample.URL,
 		sample.StatusCode,
 		sample.DurationMs,
+		sample.DNSMs,
+		sample.TCPConnectMs,
+		sample.TLSHandshakeMs,
+		sample.TTFBMs,
 		successInt,
 		sample.Error,
 	)
 	return err
+}
+
+func (s *Store) GetLatestHTTPSamples(limit int) ([]HTTPSample, error) {
+	if limit <= 0 || limit > 100 {
+		limit = 20
+	}
+	query := `SELECT id, timestamp, url, status_code, duration_ms,
+		COALESCE(dns_ms, 0), COALESCE(tcp_connect_ms, 0), COALESCE(tls_handshake_ms, 0), COALESCE(ttfb_ms, 0),
+		success, COALESCE(error, '')
+		FROM http_samples ORDER BY id DESC LIMIT ?`
+	rows, err := s.db.Query(query, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var samples []HTTPSample
+	for rows.Next() {
+		var h HTTPSample
+		var tsStr string
+		var successInt int
+		if err := rows.Scan(&h.ID, &tsStr, &h.URL, &h.StatusCode, &h.DurationMs,
+			&h.DNSMs, &h.TCPConnectMs, &h.TLSHandshakeMs, &h.TTFBMs,
+			&successInt, &h.Error); err != nil {
+			continue
+		}
+		h.Timestamp, _ = time.Parse(time.RFC3339, tsStr)
+		h.Success = (successInt == 1)
+		samples = append(samples, h)
+	}
+	return samples, nil
+}
+
+func (s *Store) SavePMTUDSample(sample PMTUDSample) error {
+	query := `INSERT INTO pmtud_samples (timestamp, target, detected_mtu, baseline_ok, blackhole_detected, status, diagnosis, details_json)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+	baseInt := 0
+	if sample.BaselineOK {
+		baseInt = 1
+	}
+	bhInt := 0
+	if sample.BlackholeDetected {
+		bhInt = 1
+	}
+	_, err := s.db.Exec(query,
+		sample.Timestamp.Format(time.RFC3339),
+		sample.Target,
+		sample.DetectedMTU,
+		baseInt,
+		bhInt,
+		sample.Status,
+		sample.Diagnosis,
+		sample.DetailsJSON,
+	)
+	return err
+}
+
+func (s *Store) GetLatestPMTUDSample() (*PMTUDSample, error) {
+	row := s.db.QueryRow(`SELECT id, timestamp, target, detected_mtu, baseline_ok, blackhole_detected, status, diagnosis, COALESCE(details_json, '')
+		FROM pmtud_samples ORDER BY id DESC LIMIT 1`)
+	var p PMTUDSample
+	var tsStr string
+	var baseInt, bhInt int
+	if err := row.Scan(&p.ID, &tsStr, &p.Target, &p.DetectedMTU, &baseInt, &bhInt, &p.Status, &p.Diagnosis, &p.DetailsJSON); err != nil {
+		return nil, err
+	}
+	p.Timestamp, _ = time.Parse(time.RFC3339, tsStr)
+	p.BaselineOK = (baseInt == 1)
+	p.BlackholeDetected = (bhInt == 1)
+	return &p, nil
 }
 
 func (s *Store) SaveSpeedtestSample(sample SpeedtestSample) error {
@@ -1024,6 +1136,7 @@ func (s *Store) CleanupOldData(days int) error {
 	_, _ = s.db.Exec(`DELETE FROM ping_samples WHERE timestamp < ?`, cutoff)
 	_, _ = s.db.Exec(`DELETE FROM dns_samples WHERE timestamp < ?`, cutoff)
 	_, _ = s.db.Exec(`DELETE FROM http_samples WHERE timestamp < ?`, cutoff)
+	_, _ = s.db.Exec(`DELETE FROM pmtud_samples WHERE timestamp < ?`, cutoff)
 	_, _ = s.db.Exec(`DELETE FROM speedtest_samples WHERE timestamp < ?`, cutoff)
 	_, _ = s.db.Exec(`DELETE FROM bufferbloat_samples WHERE timestamp < ?`, cutoff)
 	_, _ = s.db.Exec(`DELETE FROM audit_runs WHERE timestamp < ?`, cutoff)

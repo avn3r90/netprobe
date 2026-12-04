@@ -3,6 +3,22 @@
 Wszystkie istotne zmiany w projekcie NetProbe są dokumentowane w tym pliku.
 Format bazuje na [Keep a Changelog](https://keepachangelog.com/pl/1.0.0/), a wersjonowanie na [Semantic Versioning](https://semver.org/).
 
+## [0.9.0] - 2026-12-04
+
+### Dodano
+- **Rozbicie faz połączenia HTTP/TLS (`httptrace`):**
+  - Zimna sonda HTTP/TLS (`DisableKeepAlives: true`) mierząca osobno czasy `DNS`, `TCP Connect`, `TLS Handshake` oraz `TTFB` (bez zafałszowania przez `Keep-Alive` i bez wycieku gniazd).
+  - Rozszerzenie schematu SQLite (`http_samples` o kolumny `dns_ms`, `tcp_connect_ms`, `tls_handshake_ms`, `ttfb_ms`) oraz dodanie endpointu `GET /api/http/latest`.
+- **Sonda TCP Ping i detekcja ICMP Rate-Limitingu (CoPP):**
+  - Dodanie `RunTCPPing` i `VerifyICMPRateLimit` weryfikujących osiągalność hostów na portach TCP (`443`, `80`, `53`).
+  - Automatyczna korelacja w `evaluateIncident()`: jeśli ICMP zwraca 100% strat, ale TCP odpowiada wzorowo, silnik klasyfikuje stan jako blokadę/rate-limiting ICMP i nie zgłasza fałszywej awarii `OUTAGE`.
+- **Automatyczna detekcja Path MTU / PMTUD Blackhole:**
+  - Nowy moduł `internal/monitor/pmtud.go` sondujący ścieżkę pakietami ICMP z bitem `DF` (*Don't Fragment*) dla progów `1500`, `1492`, `1448`, `1400`, `1280` B.
+  - Wykrywanie ograniczeń PPPoE (`1492 B`), narzutów VPN/CGNAT oraz czarnych dziur PMTUD; zapis historii w tabeli `pmtud_samples` oraz endpointy `GET /api/pmtud/latest` i `POST /api/pmtud/run`.
+- **Alerting Push (Webhooki) i Endpoint Prometheus `/metrics`:**
+  - Obsługa powiadomień dla **ntfy, Discord, Slack, Telegram** oraz generycznych webhooków JSON (z histerezą – alerty wysyłane wyłącznie dla awarii trwałych `PERSISTENT`, ich rozwiązania i spadków SLA, z per-typem cooldownem).
+  - Wystawienie metryk OpenMetrics/Prometheus pod `GET /metrics` oraz endpoint testowy `POST /api/alerts/test`.
+
 ## [0.8.2] - 2026-12-01
 
 ### Dodano / Zaktualizowano

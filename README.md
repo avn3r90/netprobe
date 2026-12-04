@@ -1,4 +1,4 @@
-# NetProbe (`v0.8.2`)
+# NetProbe (`v0.9.0`)
 
 Samohostowana konsola telemetrii i diagnostyki sieciowej (NOC) w Go do ciągłego monitorowania opóźnień (ICMP Ping, SmokePing), stabilności (Jitter, Packet Loss, MOS), przepustowości SLA (Ookla, Cloudflare, Fast.com), tras MTR oraz dostępności DNS/HTTP. Pełna historia zmian znajduje się w [`./CHANGELOG.md`](./CHANGELOG.md).
 
@@ -118,7 +118,9 @@ sudo ./netprobe
 | `GOGC` | `100` | Agresywność odśmiecacza pamięci Go |
 | `TZ` | `Europe/Warsaw` | Strefa czasowa dla wykresów, logów i raportów PDF |
 
-## Ostatnie wydanie (`v0.8.2` – 2026-12-01)
+## Ostatnie wydanie (`v0.9.0` – 2026-12-04)
 
-- Przebudowano `README.md` na zwięzły przewodnik wdrożeniowy (Szybki start, Stack, Struktura projektu, Zmienne środowiskowe) z odnośnikiem do pełnego [`./CHANGELOG.md`](./CHANGELOG.md).
-- Zsynchronizowano numer wersji `v0.8.2` w binarce (`cmd/netprobe/main.go`), nagłówku UI (`internal/web/static/index.html`) i dokumentacji.
+- **Rozbicie faz HTTP/TLS (`httptrace`):** zimna sonda (`DisableKeepAlives`) mierząca osobno `DNS`, `TCP Connect`, `TLS Handshake` i `TTFB` + endpoint `GET /api/http/latest`.
+- **Sonda TCP Ping i detekcja ICMP Rate-Limitingu:** równoległa weryfikacja TCP (`443`/`80`/`53`) przy 100% strat ICMP eliminująca fałszywe incydenty `OUTAGE`.
+- **Path MTU Discovery (PMTUD Blackhole):** okresowa sonda ICMP z flagą `DF` (`1500`..`1280 B`) wykrywająca PPPoE `1492 B` i tunele VPN (`GET /api/pmtud/latest`, `POST /api/pmtud/run`).
+- **Push Webhooki + Prometheus `/metrics`:** powiadomienia z histerezą (ntfy, Discord, Slack, Telegram, generic) oraz metryki OpenMetrics pod adresem `/metrics`.
