@@ -3,6 +3,13 @@
 Wszystkie istotne zmiany w projekcie NetProbe są dokumentowane w tym pliku.
 Format bazuje na [Keep a Changelog](https://keepachangelog.com/pl/1.0.0/), a wersjonowanie na [Semantic Versioning](https://semver.org/).
 
+## [0.10.1] - 2026-12-04
+
+### Zmieniono
+- **Rozdzielenie widoków `MULTI-PING` i `SMOKEPING` w interfejsie WWW:**
+  - Główny panel `1. TELEMETRIA OPÓŹNIEŃ I STABILNOŚCI TRANSMISJI` prezentuje teraz wyłącznie tryb **Multi-Ping** (`Router`, `ISP`, `8.8.8.8`, `Własne`), co upraszcza widok operacyjny i eliminuje zbędny przełącznik z ekranu głównego.
+  - Tryb **SmokePing** (chmura rozrzutu `Min..P95`, `Mediana P50`, `Średnia Avg`, `Max Spike`) został przeniesiony do modalu **`☁️ SMOKEPING & ANALIZA`** (`modalPing`) i uruchamia się automatycznie po wybraniu pojedynczego celu w filtrze.
+
 ## [0.10.0] - 2026-12-04
 
 ### Dodano

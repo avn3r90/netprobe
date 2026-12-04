@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>NetProbe // Telemetria Sieciowa v0.10.0</title>
+  <title>NetProbe // Telemetria Sieciowa v0.10.1</title>
   <link rel="stylesheet" href="style.css">
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.2/dist/chart.umd.min.js"></script>
 </head>
@@ -22,7 +22,7 @@
         <div class="brand-text">
           <div class="brand-title">
             <span>NETPROBE</span>
-            <span class="sys-ver">v0.10.0</span>
+            <span class="sys-ver">v0.10.1</span>
           </div>
           <div class="brand-sub">KONSOLA TELEMETRII I DIAGNOSTYKI SIECIOWEJ</div>
         </div>
@@ -264,39 +264,17 @@
               </div>
             </div>
             <div class="panel-actions-group">
-              <div class="smokeping-toggle-wrap" style="display:inline-flex; align-items:center; gap:0.4rem;">
-                <div class="view-mode-toggle" style="display:inline-flex; background:rgba(15,23,42,0.8); border:1px solid rgba(255,255,255,0.08); border-radius:4px; padding:2px;">
-                  <button type="button" id="pingModeLinesBtn" class="toggle-mode-btn active" title="Równoległy monitoring wielu celów (Router, ISP, Internet, własne)">MULTI-PING</button>
-                  <button type="button" id="pingModeSmokeBtn" class="toggle-mode-btn" title="Widok SmokePing: Chmura rozrzutu opóźnień, percentyle p50/p95 i wahania jittera">☁️ SMOKEPING</button>
-                </div>
-                <select id="smokeTargetSelect" class="ops-input mono hidden" style="padding:0.25rem 0.5rem; font-size:0.75rem; height:auto; background:rgba(15,23,42,0.9); border-color:rgba(56,189,248,0.4); color:#38bdf8;" title="Wybierz cel dla widoku SmokePing">
-                  <option value="dns" selected>Internet (8.8.8.8)</option>
-                  <option value="nearest">Węzeł ISP</option>
-                  <option value="router">Router domowy</option>
-                  <option value="custom">Własne cele</option>
-                </select>
-              </div>
-
               <div class="panel-legend-pills" id="pingLinesLegend">
                 <span class="legend-chip color-router">● Router</span>
                 <span class="legend-chip color-nearest">● ISP</span>
                 <span class="legend-chip color-wan">● 8.8.8.8</span>
                 <span class="legend-chip color-custom">● Własne</span>
               </div>
-              <div class="panel-legend-pills hidden" id="pingSmokeLegend">
-                <span class="legend-chip" style="color:#38bdf8;">― Mediana (P50)</span>
-                <span class="legend-chip" style="color:#fbbf24;">┈ Średnia (Avg)</span>
-                <span class="legend-chip" style="color:rgba(56,189,248,0.85); background:rgba(56,189,248,0.15); padding:1px 6px; border-radius:3px;">☁️ Chmura (Min..P95..Max)</span>
-              </div>
 
-              <button class="btn-expand" data-modal="modalPing" title="Otwórz pełny widok analityczny ze statystykami i filtrem celów">
-                ⛶ PEŁNY WIDOK
+              <button class="btn-expand" data-modal="modalPing" title="Otwórz pełny widok analityczny SmokePing ze statystykami i filtrem celów">
+                ☁️ SMOKEPING & ANALIZA
               </button>
             </div>
-          </div>
-          <div id="smokeModeInfoBanner" class="mono hidden" style="font-size:0.68rem; color:#94a3b8; padding:0.35rem 0.65rem; margin-bottom:0.5rem; background:rgba(56,189,248,0.06); border-radius:4px; border-left:2px solid #38bdf8; display:flex; justify-content:space-between; align-items:center;">
-            <span>WIDOK SMOKEPING: Ciemniejsza linia to Mediana (p50). Błękitna chmura obrazuje rozrzut pakietów (Min do P95/Max). Im szersza chmura, tym większy Jitter i niestabilność buforów ISP.</span>
-            <span class="mono" id="smokeActiveTargetLabel" style="color:#38bdf8; font-weight:700;">CEL: 8.8.8.8</span>
           </div>
           <div class="chart-canvas-box" style="height: 290px;">
             <canvas id="pingChart"></canvas>
@@ -463,8 +441,8 @@
         <div class="modal-title-box">
           <span class="modal-icon">📈</span>
           <div>
-            <h3>ANALITYKA OPÓŹNIEŃ (RTT & JITTER) // WIDOK ROZSZERZONY</h3>
-            <span class="modal-sub">Szczegółowy przegląd stabilności i wahań opóźnienia w czasie</span>
+            <h3>ANALITYKA OPÓŹNIEŃ (RTT & JITTER) // SMOKEPING & WIDOK ROZSZERZONY</h3>
+            <span class="modal-sub">Wybierz pojedynczy cel, aby wyświetlić chmurę SmokePing (Min..P95..Max) i medianę P50</span>
           </div>
         </div>
         <button class="modal-close-btn" data-close="modalPing">✕</button>

@@ -1,4 +1,4 @@
-# NetProbe (`v0.10.0`)
+# NetProbe (`v0.10.1`)
 
 Samohostowana konsola telemetrii i diagnostyki sieciowej (NOC) w Go do ciągłego monitorowania opóźnień (ICMP Ping, SmokePing), stabilności (Jitter, Packet Loss, MOS), przepustowości SLA (Ookla, Cloudflare, Fast.com), tras MTR oraz dostępności DNS/HTTP. Pełna historia zmian znajduje się w [`./CHANGELOG.md`](./CHANGELOG.md).
 
@@ -118,11 +118,8 @@ sudo ./netprobe
 | `GOGC` | `100` | Agresywność odśmiecacza pamięci Go |
 | `TZ` | `Europe/Warsaw` | Strefa czasowa dla wykresów, logów i raportów PDF |
 
-## Ostatnie wydanie (`v0.10.0` – 2026-12-04)
+## Ostatnie wydanie (`v0.10.1` – 2026-12-04)
 
-- **Pełny Dual-Stack (IPv4 + IPv6):** rozdzielenie testów DNS (`A` vs `AAAA`), HTTP (`tcp4`/`tcp6`) oraz automatyczne wykrywanie zawieszonego IPv6 (`IPV6_HANGING` / DS-Lite blackhole) z deduplikacją próbek IPv4.
-- **Zaawansowana weryfikacja DNS (DNSSEC & Hijacking):** wire-level sonda EDNS0 (`RCode`, flaga `AD` DNSSEC), wykrywanie *NXDOMAIN hijacking* i *Captive Portali* (`GET /api/dns/security`).
-- **MTR z numerami ASN i detekcją `REROUTE`:** mapowanie IP → ASN/Operator (Team Cymru DNS TXT z ograniczonym cache'em 500 wpisów), skrót ścieżki AS-ów i automatyczne zdarzenia `REROUTE` przy zmianie trasy.
-- **Ulepszony model MOS (ITU-T G.107 z `BurstR`) & Mikro-sonda UDP / TWAMP-lite:** uwzględnienie strat seryjnych (*burstiness*) w MOS oraz szybki strumień UDP (`25x20ms`) mierzący jitter RFC 3550 i kolejność pakietów (`POST /api/udp/probe`).
-- **Detekcja zmian publicznego IP / CGNAT & SNMP v2c:** alertowanie przy zmianie WAN IP oraz lekki poller MIB-II SNMP v2c dla routera (`snmp_enabled=1`).
-- **Link Contention Guard & Odświeżenie UI/UX:** wstrzymywanie lekkich cykli Ping/HTTP podczas Speedtestu/Bufferbloat, klikalny pasek zdrowia protokołów (`PATH MTU`, `DUAL-STACK`, `DNSSEC`, `UDP JITTER`, `/metrics`), podgląd faz HTTP/TLS (`DNS→TCP→TLS→TTFB`), konfiguracja Webhooków w Ustawieniach oraz poprawki typografii KPI i `CELE POMIAROWE`.
+- **Rozdzielenie widoków `MULTI-PING` i `SMOKEPING`:**
+  - Główny panel `1. TELEMETRIA OPÓŹNIEŃ` jest teraz dedykowany wyłącznie do czytelnego podglądu wielopunktowego (`MULTI-PING`: Router, ISP, `8.8.8.8`, Własne), bez przełącznika trybu i selektora celu na ekranie głównym.
+  - Tryb **SmokePing** (chmura rozrzutu `Min..P95..Max`, mediana `P50`, średnia `Avg`, `Max Spike`) został przeniesiony do modalu rozszerzonego (**`☁️ SMOKEPING & ANALIZA`**) — aktywuje się automatycznie po wybraniu dowolnego pojedynczego celu w filtrze.
