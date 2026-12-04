@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>NetProbe // Telemetria Sieciowa v0.10.1</title>
+  <title>NetProbe // Telemetria Sieciowa v0.11.0</title>
   <link rel="stylesheet" href="style.css">
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.2/dist/chart.umd.min.js"></script>
 </head>
@@ -22,7 +22,8 @@
         <div class="brand-text">
           <div class="brand-title">
             <span>NETPROBE</span>
-            <span class="sys-ver">v0.10.1</span>
+            <span class="sys-ver">v0.11.0</span>
+            <a id="updateAvailableBadge" class="update-badge hidden" href="https://github.com/avn3r90/netprobe/releases" target="_blank" rel="noopener noreferrer" title="Dostępna nowa wersja na GitHub">🆕 --</a>
           </div>
           <div class="brand-sub">KONSOLA TELEMETRII I DIAGNOSTYKI SIECIOWEJ</div>
         </div>
@@ -59,20 +60,23 @@
         <button id="btnOpenAuditHistory" class="action-btn btn-history-glow" title="Centrum historii wszystkich pomiarów i cykli 15-minutowych">
           📊 HISTORIA POMIARÓW
         </button>
-        <button id="btnExportHistoryPdf" class="action-btn btn-pdf-export" title="Pobierz oficjalny raport reklamacyjny z ostatnich 14 dni w formacie PDF">
+        <button id="btnExportHistoryPdf" class="action-btn btn-pdf-export" title="Pobierz okresowy raport telemetrii z ostatnich 14 dni w formacie PDF">
           📄 RAPORT (PDF)
         </button>
         <button id="openEventsBtn" class="action-btn btn-events" title="Rejestr zdarzeń sieciowych: awarie, spowolnienia, utraty pakietów">
           🚨 REJESTR ZDARZEŃ <span class="events-badge" id="eventsBadge">0</span>
         </button>
-        <button id="openKnowledgeBtn" class="action-btn btn-knowledge" title="Dokumentacja systemu: opis metryk, kolorów kafelków, normy i procedury reklamacji">
+        <button id="openKnowledgeBtn" class="action-btn btn-knowledge" title="Dokumentacja systemu: opis metryk, kolorów kafelków i diagnostyki sieciowej">
           📖 DOKUMENTACJA
         </button>
-        <button id="openSettingsBtn" class="action-btn btn-settings" title="Ustawienia łącza, nominalna przepustowość, progi alertów i retencja">
-          ⚙ KONFIGURACJA & SLA
+        <button id="openSettingsBtn" class="action-btn btn-settings" title="Ustawienia łącza, prędkość bazowa, progi alertów i powiadomienia">
+          ⚙ KONFIGURACJA
         </button>
         <button id="exportCsvBtn" class="action-btn btn-export" title="Eksportuj surowe dane CSV">
           CSV ▾
+        </button>
+        <button id="themeToggleBtn" class="action-btn btn-theme-toggle" title="Przełącz motyw (Jasny / Ciemny)">
+          ☀️ JASNY
         </button>
       </div>
     </header>
@@ -214,10 +218,10 @@
           <span class="cell-num mono" id="kpiPacketLoss">0.00%</span>
           <span class="cell-hint" id="kpiUptime">Uptime: 100%</span>
         </div>
-        <div class="ribbon-cell clickable-cell" id="ribbonSpeedCell" title="Kliknij, aby otworzyć historię pomiarów prędkości i weryfikację kontraktu SLA">
-          <span class="cell-label">PRZEPUSTOWOŚĆ (SLA)</span>
+        <div class="ribbon-cell clickable-cell" id="ribbonSpeedCell" title="Kliknij, aby otworzyć historię pomiarów prędkości i kalkulator transferów">
+          <span class="cell-label">PRZEPUSTOWOŚĆ</span>
           <span class="cell-num mono" id="kpiSpeed">↓-- / ↑--</span>
-          <span class="cell-hint" id="kpiSpeedDetail">Nominalnie: 300 / 50 Mbps</span>
+          <span class="cell-hint" id="kpiSpeedDetail">Baza: 300 / 50 Mbps</span>
         </div>
         <div class="ribbon-cell clickable-cell" id="ribbonDnsCell" title="Kliknij, aby otworzyć ranking i benchmark resolverów DNS (System vs Cloudflare vs Google vs Quad9)">
           <span class="cell-label">RESOLV DNS ⚡</span>
@@ -308,12 +312,12 @@
               <div class="panel-title-group">
                 <span class="panel-icon">⚡</span>
                 <div>
-                  <h3>3. PRZEPUSTOWOŚĆ I KONTRAKT SLA</h3>
+                  <h3>3. PRZEPUSTOWOŚĆ ŁĄCZA</h3>
                   <span class="panel-sub mono" id="speedEngineActiveBadge">SILNIK: OOKLA / CLOUDFLARE / FAST.COM</span>
                 </div>
               </div>
-              <button class="btn-expand" data-modal="modalSpeed" title="Powiększ i zobacz kalkulator pobierania oraz realizację umowy">
-                ⛶ ANALIZA SLA & SILNIKI
+              <button class="btn-expand" data-modal="modalSpeed" title="Powiększ i zobacz kalkulator pobierania oraz porównanie silników">
+                ⛶ ANALIZA & SILNIKI
               </button>
             </div>
             <div class="chart-canvas-box" style="height: 200px;">
@@ -394,19 +398,19 @@
               ⛶ PEŁNY DZIENNIK
             </button>
           </div>
-          <p class="panel-desc">Historia awarii, spadków SLA i przerw w dostawie</p>
+          <p class="panel-desc">Historia awarii, spadków prędkości i przerw w dostawie</p>
           <div class="side-events-stats">
-            <div class="side-evt-chip chip-persistent" title="Awarie trwające powyżej 1 minuty (do reklamacji)">
+            <div class="side-evt-chip chip-persistent" title="Awarie trwające powyżej skonfigurowanego progu minut">
               <span class="chip-num" id="sideEvtPersistent">0</span>
               <span class="chip-lbl">🔴 Trwałe</span>
             </div>
-            <div class="side-evt-chip chip-transient" title="Chwilowe dropy poniżej 1 minuty">
+            <div class="side-evt-chip chip-transient" title="Chwilowe dropy poniżej progu awarii trwałej">
               <span class="chip-num" id="sideEvtTransient">0</span>
               <span class="chip-lbl">⚡ Chwilowe</span>
             </div>
-            <div class="side-evt-chip chip-sla" title="Spadki prędkości pobierania poniżej SLA">
+            <div class="side-evt-chip chip-sla" title="Spadki prędkości pobierania poniżej progu bazowego">
               <span class="chip-num" id="sideEvtSla">0</span>
-              <span class="chip-lbl">📉 SLA</span>
+              <span class="chip-lbl">📉 Prędkość</span>
             </div>
           </div>
           <div id="sideRecentIncidentBox" class="side-recent-box">
@@ -493,7 +497,7 @@
           <div class="deep-stat-cell">
             <span class="d-label" title="Percentyl 95 – granica 95% najszybszych pakietów">PERCENTYL P95</span>
             <span class="d-val mono" id="modalP95Ping">-- ms</span>
-            <span class="d-sub mono">Próg SLA 95%</span>
+            <span class="d-sub mono">Próg bazowy 95%</span>
           </div>
           <div class="deep-stat-cell">
             <span class="d-label" title="Maksymalny szczyt opóźnienia (percentyl p99)">MAKS. SPIKE (P99)</span>
@@ -614,8 +618,8 @@
         <div class="modal-title-box">
           <span class="modal-icon">⚡</span>
           <div>
-            <h3>PRZEPUSTOWOŚĆ, REALIZACJA KONTRAKTU SLA I TRANSFERY</h3>
-            <span class="modal-sub">Porównanie z prędkością nominalną i estymator czasu pobierania plików</span>
+            <h3>PRZEPUSTOWOŚĆ, PROGI BAZOWE I TRANSFERY</h3>
+            <span class="modal-sub">Porównanie z prędkością docelową i estymator czasu pobierania plików</span>
           </div>
         </div>
         <button class="modal-close-btn" data-close="modalSpeed">✕</button>
@@ -639,8 +643,8 @@
             </button>
           </div>
           <div style="display:flex; align-items:center; gap:0.6rem;">
-            <div id="modalTrafficGuardPill" class="tg-badge tg-clear" title="Strażnik ciszy sieciowej wg normy UKE PRO Speed Test">
-              🛡️ CISZA SIECIOWA (UKE OK)
+            <div id="modalTrafficGuardPill" class="tg-badge tg-clear" title="Strażnik ciszy sieciowej przed testem przepustowości">
+              🛡️ CISZA SIECIOWA (OK)
             </div>
             <div id="modalSpeedRunningIndicator" class="mono hidden" style="font-size:0.75rem; color:#38bdf8;">
               <span class="pulse-blue" style="display:inline-block; width:8px; height:8px; border-radius:50%; margin-right:4px;"></span> Pomiar w toku...
@@ -648,10 +652,10 @@
           </div>
         </div>
 
-        <!-- Contract vs Reality Cards -->
+        <!-- Baseline vs Reality Cards -->
         <div class="sla-comparison-card">
           <div class="sla-card-left">
-            <div class="sla-badge" id="slaRealizationBadge">REALIZACJA: --% KONTRAKTU</div>
+            <div class="sla-badge" id="slaRealizationBadge">OSIĄGNIĘTO: --% BAZY</div>
             <div class="sla-speeds">
               <div class="sla-speed-item">
                 <span class="sla-lbl">POBIERANIE (DOWNLOAD)</span>
@@ -843,7 +847,7 @@
           <span class="modal-icon">⚙</span>
           <div>
             <h3>KONFIGURACJA PARAMETRÓW ŁĄCZA, KRYTERIÓW AWARII I RETENCJI</h3>
-            <span class="modal-sub">Zdefiniuj umowę z operatorem, częstotliwość próbkowania i progi degradacji</span>
+            <span class="modal-sub">Zdefiniuj prędkości bazowe, częstotliwość próbkowania i progi degradacji</span>
           </div>
         </div>
         <button class="modal-close-btn" data-close="modalSettings">✕</button>
@@ -854,24 +858,24 @@
           <span style="font-size:1.6rem; line-height:1;">🚀</span>
           <div>
             <div style="font-weight:700; color:#38bdf8; font-size:0.85rem; letter-spacing:0.3px;">WITAJ W NETPROBE — PIERWSZA KONFIGURACJA ŁĄCZA</div>
-            <div style="font-size:0.74rem; color:#cbd5e1; margin-top:3px; line-height:1.4;">Zdefiniuj deklarowane w umowie prędkości pobierania (Download) i wysyłania (Upload). Pozwoli to systemowi automatycznie weryfikować SLA, wykrywać nienależyte wykonanie umowy wg norm UKE i generować certyfikowane raporty dowodowe.</div>
+            <div style="font-size:0.74rem; color:#cbd5e1; margin-top:3px; line-height:1.4;">Zdefiniuj oczekiwane prędkości bazowe pobierania (Download) i wysyłania (Upload). Pozwoli to systemowi automatycznie monitorować stabilność łącza, wykrywać spadki wydajności oraz generować techniczne raporty diagnostyczne.</div>
           </div>
         </div>
 
         <form id="settingsForm" class="settings-grid-form">
-          <!-- Sekcja 1: Prędkość nominalna -->
+          <!-- Sekcja 1: Prędkość bazowa -->
           <div class="settings-group">
-            <h4 class="group-title">1. PARAMETRY KONTRAKTU (PRZEPUSTOWOŚĆ NOMINALNA)</h4>
+            <h4 class="group-title">1. PRĘDKOŚĆ BAZOWA (DOCELOWA)</h4>
             <div class="form-row-two">
               <div class="field-box">
                 <label for="setNominalDown">Pobieranie (Download Mbps):</label>
                 <input type="number" id="setNominalDown" class="ops-input mono" min="1" max="10000" value="300" required>
-                <span class="field-hint">Deklarowana prędkość pobierania z umowy z operatorem</span>
+                <span class="field-hint">Oczekiwana prędkość pobierania (punkt odniesienia dla monitoringu)</span>
               </div>
               <div class="field-box">
                 <label for="setNominalUp">Wysyłanie (Upload Mbps):</label>
                 <input type="number" id="setNominalUp" class="ops-input mono" min="1" max="10000" value="50" required>
-                <span class="field-hint">Deklarowana prędkość wysyłania z umowy</span>
+                <span class="field-hint">Oczekiwana prędkość wysyłania</span>
               </div>
             </div>
             <div class="form-row-two" style="margin-top: 0.85rem;">
@@ -921,7 +925,7 @@
               <div class="field-box">
                 <label for="setAuditInterval">Cykliczny audyt pełny (co 15 min):</label>
                 <select id="setAuditInterval" class="ops-input mono">
-                  <option value="15" selected>Co 15 minut (Zalecany standard UKE)</option>
+                  <option value="15" selected>Co 15 minut (Zalecane)</option>
                   <option value="30">Co 30 minut</option>
                   <option value="60">Co 1 godzinę</option>
                   <option value="0">Tylko na żądanie (ręcznie)</option>
@@ -967,7 +971,7 @@
 
           <!-- Sekcja 3: Kryteria Awarii i Degradacji SLA -->
           <div class="settings-group">
-            <h4 class="group-title">3. KRYTERIA AWARII I DEGRADACJI JAKOŚCI (SLA)</h4>
+            <h4 class="group-title">3. KRYTERIA AWARII I PROGI ALERTÓW</h4>
             <div class="form-row-three">
               <div class="field-box">
                 <label for="setPingThreshold">Próg wysokiego pingu (ms):</label>
@@ -980,16 +984,16 @@
                 <span class="field-hint">Powyżej tej wartości rejestrowany jest incydent PACKET_LOSS</span>
               </div>
               <div class="field-box">
-                <label for="setSpeedThreshold">Minimalny % prędkości z umowy (%):</label>
+                <label for="setSpeedThreshold">Minimalny % prędkości bazowej (%):</label>
                 <input type="number" id="setSpeedThreshold" class="ops-input mono" min="10" max="99" value="70" required>
-                <span class="field-hint">Jeśli Speedtest wykaże mniej niż np. 70% z umowy, rejestrowana jest degradacja</span>
+                <span class="field-hint">Jeśli Speedtest wykaże mniej niż np. 70% bazy, rejestrowany jest spadek</span>
               </div>
             </div>
             <div class="form-row-two" style="margin-top: 0.85rem;">
               <div class="field-box">
                 <label for="setOutageThresholdMin">Kwalifikacja awarii trwałej (minuty):</label>
                 <input type="number" id="setOutageThresholdMin" class="ops-input mono" min="1" max="1440" value="1" required>
-                <span class="field-hint">Awarie trwające dłużej niż podana wartość są kwalifikowane jako TRWAŁE (do reklamacji). Krótsze to chwilowe dropy.</span>
+                <span class="field-hint">Awarie trwające dłużej niż podana wartość są kwalifikowane jako TRWAŁE. Krótsze to chwilowe dropy.</span>
               </div>
             </div>
           </div>
@@ -1017,9 +1021,9 @@
 
           <!-- Sekcja 5: Strażnik Bezczynności Sieci (Traffic Guard) -->
           <div class="settings-group">
-            <h4 class="group-title">5. STRAŻNIK CISZY SIECIOWEJ // TRAFFIC GUARD (METODYKA UKE PRO SPEED TEST)</h4>
+            <h4 class="group-title">5. STRAŻNIK CISZY SIECIOWEJ // TRAFFIC GUARD</h4>
             <p class="field-hint" style="color: #cbd5e1; margin-bottom: 0.75rem;">
-              Zgodnie z certyfikowaną metodyką Urzędu Komunikacji Elektronicznej (UKE), rzetelny i prawnie wiążący pomiar prędkości wymaga <strong>bezczynności łącza</strong>. Strażnik bada lokalne tło sieciowe (pobieranie przez domowników, aktualizacje w tle) tuż przed uruchomieniem Speedtestu, chroniąc przed fałszywymi zarzutami naruszenia SLA.
+              Aby pomiar przepustowości odzwierciedlał realną wydajność łącza, łącze w trakcie testu powinno być bezczynne. Strażnik bada lokalne tło sieciowe (pobieranie w LAN, aktualizacje w tle) tuż przed uruchomieniem Speedtestu, chroniąc przed zafałszowaniem wyników.
             </p>
             <div class="form-row-three">
               <div class="field-box">
@@ -1033,13 +1037,13 @@
               <div class="field-box">
                 <label for="setTrafficGuardThreshold">Dopuszczalny próg tła (Mbps):</label>
                 <input type="number" id="setTrafficGuardThreshold" class="ops-input mono" min="0.1" max="100" step="0.1" value="2.0" required>
-                <span class="field-hint">Domyślnie 2.0 Mbps (standard certyfikowany UKE)</span>
+                <span class="field-hint">Domyślnie 2.0 Mbps</span>
               </div>
               <div class="field-box">
                 <label for="setTrafficGuardMode">Reakcja na aktywność w tle:</label>
                 <select id="setTrafficGuardMode" class="ops-input">
                   <option value="warn" selected>Ostrzegaj (pomiar wykonany, oznaczony jako obciążony)</option>
-                  <option value="strict">Rygorystyczny UKE (zablokuj pomiar przy braku ciszy)</option>
+                  <option value="strict">Ścisły (zablokuj pomiar przy braku ciszy)</option>
                 </select>
                 <span class="field-hint">Tryb 'warn' oznacza próbkę w logach; 'strict' przerywa test</span>
               </div>
@@ -1060,7 +1064,7 @@
                 <label for="setWebhookEnabled">Alerty Push:</label>
                 <select id="setWebhookEnabled" class="ops-input">
                   <option value="0">Wyłączone</option>
-                  <option value="1">Włączone (Awarie trwałe / SLA / Reroute)</option>
+                  <option value="1">Włączone (Awarie trwałe / Prędkość / Reroute)</option>
                 </select>
                 <span class="field-hint">Zabezpieczone histerezą – brak spamu przy mikro-szpilkach</span>
               </div>
@@ -1107,7 +1111,7 @@
           <div class="modal-form-actions">
             <button type="button" class="action-btn btn-export" data-close="modalSettings">ANULUJ</button>
             <button type="submit" class="action-btn btn-speed" style="padding: 0.65rem 1.4rem;">
-              💾 ZAPISZ USTAWIENIA I KRYTERIA SLA
+              💾 ZAPISZ USTAWIENIA
             </button>
           </div>
         </form>
@@ -1124,8 +1128,8 @@
         <div class="modal-title-box">
           <span class="modal-icon">📖</span>
           <div>
-            <h3>DOKUMENTACJA SYSTEMU // METRYKI, STATUSY KAFELKÓW & REKLAMACJA ISP</h3>
-            <span class="modal-sub">Przewodnik po parametrach telemetrii, kolorystyce wskaźników KPI, diagnostyce tras i procedurach UKE</span>
+            <h3>DOKUMENTACJA SYSTEMU // METRYKI, STATUSY KAFELKÓW &amp; DIAGNOSTYKA</h3>
+            <span class="modal-sub">Przewodnik po parametrach telemetrii, kolorystyce wskaźników KPI oraz diagnostyce tras i łącza</span>
           </div>
         </div>
         <button class="modal-close-btn" data-close="modalKnowledge">✕</button>
@@ -1166,14 +1170,14 @@
           <article class="kb-card">
             <div class="kb-card-header">
               <span class="kb-icon">⚖️</span>
-              <h4>3. AWARIE TRWAŁE VS CHWILOWE & REKLAMACJA (UKE)</h4>
+              <h4>3. AWARIE TRWAŁE VS CHWILOWE & DIAGNOSTYKA</h4>
             </div>
             <div class="kb-card-content">
-              <p>Dostawcy internetu często odrzucają reklamacje, twierdząc że „modem zgłasza się w systemie”. NetProbe gromadzi niezależny materiał dowodowy:</p>
+              <p>NetProbe rozróżnia krótkie zakłócenia od ciągłych przerw w dostawie internetu, korelując stan routera domowego z węzłami zewnętrznymi:</p>
               <ul class="kb-list">
-                <li><strong>Zdarzenia chwilowe (poniżej progu kwalifikacji):</strong> Pojedyncze gubienie pakietów lub mikro-szpilki pingu. Zwykle nie stanowią podstawy prawnej do bonifikaty.</li>
-                <li><strong>Awarie trwałe (powyżej progu, np. &gt; 1 min) i spadek SLA (&lt; 70%):</strong> Każde takie zdarzenie jest logowane w rejestrze z dokładną datą i czasem trwania (od–do) oraz dowodem, że router domowy odpowiadał, a łącze operatora nie przekazywało ruchu. Próg kwalifikacji w minutach możesz skonfigurować w Ustawieniach.</li>
-                <li><strong>Jak złożyć reklamację:</strong> Kliknij przycisk <code>📄 RAPORT (PDF)</code> lub <code>CSV ▾</code> u góry, pobierz sformatowany protokół dowodowy ze zdarzeń i załącz go do zgłoszenia powołując się na Prawo Telekomunikacyjne i wytyczne UKE. Twarde logi uniemożliwiają zbycie klienta szablonową formułką.</li>
+                <li><strong>Zdarzenia chwilowe (poniżej progu kwalifikacji):</strong> Pojedyncze gubienie pakietów lub mikro-szpilki pingu.</li>
+                <li><strong>Awarie trwałe (powyżej progu, np. &gt; 1 min) i spadki prędkości:</strong> Każde takie zdarzenie jest logowane w rejestrze z dokładną datą, czasem trwania oraz rozróżnieniem przyczyny (sieć lokalna vs infrastruktura operatora).</li>
+                <li><strong>Eksport i integracja:</strong> Przyciski <code>📄 RAPORT (PDF)</code> i <code>CSV ▾</code> pozwalają wyeksportować okresowe zestawienia techniczne, a endpoint <code>/metrics</code> udostępnia dane dla Prometheusa i Grafany.</li>
               </ul>
             </div>
           </article>
@@ -1222,14 +1226,14 @@
             <div class="kb-card-content">
               <p>Górny pasek telemetryczny KPI w czasie rzeczywistym ocenia stan każdego parametru łącza, stosując 3-poziomowy system wizualny:</p>
               <ul class="kb-list">
-                <li><strong style="color:#10b981;">🟢 ZIELONY (Wzorowy / Dobry):</strong> Parametr w pełni zgodny z normą technologiczną i SLA operatora. Brak uchybień.
-                  <br><span style="font-size:0.75rem; color:var(--text-muted);">Ping &le; 25 ms, Jitter &le; 3 ms, Strata &lt; 0.5% (Uptime &ge; 99.5%), SLA &ge; 85%, DNS &le; 25 ms, MOS &ge; 4.2, Bufferbloat A+/A/B.</span>
+                <li><strong style="color:#10b981;">🟢 ZIELONY (Wzorowy / Dobry):</strong> Parametr w pełni optymalny. Brak uchybień.
+                  <br><span style="font-size:0.75rem; color:var(--text-muted);">Ping &le; 25 ms, Jitter &le; 3 ms, Strata &lt; 0.5% (Uptime &ge; 99.5%), Prędkość &ge; 85% bazy, DNS &le; 25 ms, MOS &ge; 4.2, Bufferbloat A+/A/B.</span>
                 </li>
                 <li><strong style="color:#f59e0b;">🟡 ŻÓŁTY (Ostrzeżenie / Pogorszenie):</strong> Parametr akceptowalny, lecz odbiegający od optymalnego. Wskazuje na obciążenie buforów lub podwyższone opóźnienia trasowania.
-                  <br><span style="font-size:0.75rem; color:var(--text-muted);">Ping 25–60 ms, Jitter 3–8 ms, Strata 0.5–2%, SLA 70–84%, DNS 25–60 ms, MOS 3.8–4.19, Bufferbloat C.</span>
+                  <br><span style="font-size:0.75rem; color:var(--text-muted);">Ping 25–60 ms, Jitter 3–8 ms, Strata 0.5–2%, Prędkość 70–84% bazy, DNS 25–60 ms, MOS 3.8–4.19, Bufferbloat C.</span>
                 </li>
-                <li><strong style="color:#ef4444;">🔴 CZERWONY (Krytyczny / Awaria):</strong> Poważna anomalia, brak stabilności lub naruszenie warunków kontraktu SLA. Podstawa do zgłoszenia reklamacyjnego wg wytycznych UKE.
-                  <br><span style="font-size:0.75rem; color:var(--text-muted);">Ping &gt; 60 ms, Jitter &gt; 8 ms, Strata &gt; 2% (Uptime &lt; 98%), SLA &lt; 70% (naruszenie umowy), DNS &gt; 60 ms, MOS &lt; 3.8, Bufferbloat D/F.</span>
+                <li><strong style="color:#ef4444;">🔴 CZERWONY (Krytyczny / Awaria):</strong> Poważna anomalia, brak stabilności lub wyraźny spadek wydajności łącza.
+                  <br><span style="font-size:0.75rem; color:var(--text-muted);">Ping &gt; 60 ms, Jitter &gt; 8 ms, Strata &gt; 2% (Uptime &lt; 98%), Prędkość &lt; 70% bazy, DNS &gt; 60 ms, MOS &lt; 3.8, Bufferbloat D/F.</span>
                 </li>
               </ul>
               <p><strong>Pełna klikalność:</strong> Każdy z 7 kafelków paska KPI jest interaktywny. Kliknięcie natychmiast otwiera powiązany modal analityczny z wykresem historycznym, percentylami i szczegółami pomiarów.</p>
@@ -1421,7 +1425,7 @@
           <span class="modal-icon">🚨</span>
           <div>
             <h3>REJESTR ZDARZEŃ I AWARII // DZIENNIK DIAGNOSTYCZNY</h3>
-            <span class="modal-sub">Pełna historia incydentów z automatyczną klasyfikacją: awarie trwałe (&gt;1 min), chwilowe dropy, degradacje SLA</span>
+            <span class="modal-sub">Pełna historia incydentów z automatyczną klasyfikacją: awarie trwałe (&gt;1 min), chwilowe dropy, spadki prędkości</span>
           </div>
         </div>
         <div style="display:flex; align-items:center; gap:0.5rem;">
@@ -1448,7 +1452,7 @@
           </div>
           <div class="evt-stat-box evt-sla">
             <span class="evt-stat-num" id="evtSlaCount">0</span>
-            <span class="evt-stat-label">📉 SLA / PRĘDKOŚĆ</span>
+            <span class="evt-stat-label">📉 PRĘDKOŚĆ</span>
           </div>
           <div class="evt-stat-box" style="margin-left:auto;">
             <span class="evt-stat-num mono" id="evtTotalDowntime" style="font-size:1rem;">0s</span>
@@ -1460,7 +1464,7 @@
         <div class="events-filter-bar">
           <div class="inc-tabs-bar" style="margin:0;">
             <button type="button" class="inc-tab-btn active" data-class="all" id="evtFilterAll">Wszystkie</button>
-            <button type="button" class="inc-tab-btn tab-persistent" data-class="persistent" id="evtFilterPersistent" title="Awarie trwające ponad 1 min — to te liczymy w reklamacji u operatora">🔴 Trwałe (&gt;1 min)</button>
+            <button type="button" class="inc-tab-btn tab-persistent" data-class="persistent" id="evtFilterPersistent" title="Awarie trwające ponad 1 min">🔴 Trwałe (&gt;1 min)</button>
             <button type="button" class="inc-tab-btn tab-transient" data-class="transient" id="evtFilterTransient">⚡ Chwilowe (&lt;1 min)</button>
           </div>
           <div class="evt-search-wrap">
@@ -1491,9 +1495,9 @@
 
         <!-- Legend Row -->
         <div class="events-legend">
-          <span class="evt-legend-item"><span class="evt-legend-dot" style="background:#ef4444;"></span>Trwała awaria — podstawa do reklamacji u operatora (Prawo Telekomunikacyjne art. 104)</span>
-          <span class="evt-legend-item"><span class="evt-legend-dot" style="background:#f59e0b;"></span>Chwilowy drop — przejściowe wahania, nie kwalifikują się do bonifikaty</span>
-          <span class="evt-legend-item"><span class="evt-legend-dot" style="background:#3b82f6;"></span>Degradacja SLA — zmierzona prędkość poniżej progu z umowy</span>
+          <span class="evt-legend-item"><span class="evt-legend-dot" style="background:#ef4444;"></span>Trwała awaria — ciągła niedostępność łącza (&gt;1 min)</span>
+          <span class="evt-legend-item"><span class="evt-legend-dot" style="background:#f59e0b;"></span>Chwilowy drop — przejściowe wahania parametrów</span>
+          <span class="evt-legend-item"><span class="evt-legend-dot" style="background:#3b82f6;"></span>Spadek przepustowości — zmierzona prędkość poniżej progu bazowego</span>
         </div>
 
       </div>
@@ -1553,7 +1557,7 @@
             <span class="stage-num">3</span>
             <div class="stage-info">
               <span class="stage-name">Pomiar przepustowości Speedtest (3 niezależne próby)</span>
-              <span class="stage-detail">Wielopróbkowa analiza prędkości pobierania i wysyłania oraz weryfikacja SLA umowy</span>
+              <span class="stage-detail">Wielopróbkowa analiza prędkości pobierania i wysyłania względem wartości bazowych</span>
             </div>
             <span class="stage-badge" id="stageBadge3">OCZEKUJE</span>
           </div>
@@ -1632,7 +1636,7 @@
           </div>
           <div class="evt-stat-box">
             <span class="evt-stat-num highlight-green mono" id="auditAvgSLA">--%</span>
-            <span class="evt-stat-label">ŚR. REALIZACJA SLA</span>
+            <span class="evt-stat-label">ŚR. WYDAJNOŚĆ ŁĄCZA</span>
           </div>
           <div class="evt-stat-box">
             <span class="evt-stat-num mono" id="auditAvgPing">-- ms</span>
@@ -1664,7 +1668,7 @@
                 <th style="width:130px; min-width:130px; white-space:nowrap;">DATA I CZAS</th>
                 <th style="width:140px; min-width:140px; white-space:nowrap;">TRYB / WYWOŁANIE</th>
                 <th style="width:135px; min-width:135px; white-space:nowrap;">PRZEPUSTOWOŚĆ</th>
-                <th style="width:85px; min-width:85px; white-space:nowrap;">SLA %</th>
+                <th style="width:85px; min-width:85px; white-space:nowrap;">BAZA %</th>
                 <th style="width:120px; min-width:120px; white-space:nowrap;">PING / JITTER</th>
                 <th style="width:80px; min-width:80px; white-space:nowrap;">STRATA</th>
                 <th style="width:100px; min-width:100px; white-space:nowrap;">VOIP MOS</th>
@@ -1682,6 +1686,19 @@
 
       </div>
     </div>
+  </div>
+
+  <!-- Update Available Popup Toast -->
+  <div id="updatePopup" class="update-popup hidden" role="alert">
+    <div class="update-popup-icon">🚀</div>
+    <div class="update-popup-body">
+      <div class="update-popup-title">Dostępna nowa wersja NetProbe: <strong id="updatePopupVersion">v--</strong></div>
+      <div class="update-popup-sub mono" id="updatePopupDetail">Obecna: v0.11.0</div>
+      <div class="update-popup-actions">
+        <a id="updatePopupLink" href="https://github.com/avn3r90/netprobe/releases" target="_blank" rel="noopener noreferrer" class="update-popup-btn">Zobacz wydanie na GitHub →</a>
+      </div>
+    </div>
+    <button type="button" id="updatePopupClose" class="update-popup-close" title="Zamknij">✕</button>
   </div>
 
   <script src="app.js"></script>

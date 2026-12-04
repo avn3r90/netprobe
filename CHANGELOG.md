@@ -3,6 +3,18 @@
 Wszystkie istotne zmiany w projekcie NetProbe są dokumentowane w tym pliku.
 Format bazuje na [Keep a Changelog](https://keepachangelog.com/pl/1.0.0/), a wersjonowanie na [Semantic Versioning](https://semver.org/).
 
+## [0.11.0] - 2026-12-04
+
+### Dodano
+- **Powiadomienie o nowej wersji z GitHub (`avn3r90/netprobe`):**
+  - Backend: `VersionChecker` z 1-godzinnym cache w pamięci, fallbackiem do `/tags` oraz endpointem `GET /api/version/check`.
+  - Frontend: plakietka `#updateAvailableBadge` w nagłówku oraz zamykany toast `#updatePopup` zapamiętywany w `sessionStorage`.
+- **Motywy interfejsu (Ciemny / Jasny / Wysoki kontrast):**
+  - Przełącznik w nagłówku (`☀️ JASNY` / `◐ KONTRAST` / `🌙 CIEMNY`) z zapisem w `localStorage` (`netprobe_theme`) oraz dynamicznym odświeżaniem kolorów osi, siatki i legend w `Chart.js`.
+
+### Zmieniono
+- **Czysty monitoring techniczny:** usunięto odniesienia do SLA, UKE, umów i reklamacji z interfejsu WWW, logów silnika, alertów webhook oraz wszystkich 3 szablonów raportów PDF.
+
 ## [0.10.1] - 2026-12-04
 
 ### Zmieniono

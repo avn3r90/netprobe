@@ -235,7 +235,7 @@ func (a *AlertManager) SendTest() error {
 		Type:      "TEST",
 		Severity:  "info",
 		Title:     "NetProbe NOC // Test powiadomień",
-		Message:   "Połączenie webhook działa poprawnie. Alerty o awariach trwałych i naruszeniach SLA będą dostarczane na ten kanał.",
+		Message:   "Połączenie webhook działa poprawnie. Alerty o awariach trwałych i spadkach przepustowości będą dostarczane na ten kanał.",
 		Timestamp: time.Now(),
 	}
 	return a.sendSync(webhookURL, webhookType, evt)

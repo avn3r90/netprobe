@@ -95,7 +95,7 @@ func CheckTrafficSilence(thresholdMbps float64, mode string, maxRetries int) (*T
 			ThresholdMbps: thresholdMbps,
 			Mode:          mode,
 			Passed:        false,
-			Message:       fmt.Sprintf("Wstrzymano pomiar: Wykryto intensywny ruch w sieci lokalnej (%.2f Mbps > próg %.1f Mbps). Standard UKE wymaga bezczynności łącza.", lastMbps, thresholdMbps),
+			Message:       fmt.Sprintf("Wstrzymano pomiar: Wykryto intensywny ruch w sieci lokalnej (%.2f Mbps > próg %.1f Mbps). Pomiar wymaga bezczynności łącza.", lastMbps, thresholdMbps),
 		}, fmt.Errorf("pomiar zablokowany przez Traffic Guard: wykryto ruch w tle %.1f Mbps (próg: %.1f Mbps)", lastMbps, thresholdMbps)
 	}
 
@@ -106,6 +106,6 @@ func CheckTrafficSilence(thresholdMbps float64, mode string, maxRetries int) (*T
 		ThresholdMbps: thresholdMbps,
 		Mode:          mode,
 		Passed:        true,
-		Message:       fmt.Sprintf("Uwaga: Wykryto aktywność w sieci lokalnej (%.2f Mbps > próg %.1f Mbps). Pomiar oznaczono ostrzeżeniem (brak pełnej ciszy wg UKE).", lastMbps, thresholdMbps),
+		Message:       fmt.Sprintf("Uwaga: Wykryto aktywność w sieci lokalnej (%.2f Mbps > próg %.1f Mbps). Pomiar oznaczono ostrzeżeniem (ruch w tle).", lastMbps, thresholdMbps),
 	}, nil
 }

@@ -1,10 +1,16 @@
-# NetProbe (`v0.10.1`)
+# NetProbe (`v0.11.0`)
 
-Samohostowana konsola telemetrii i diagnostyki sieciowej (NOC) w Go do ciągłego monitorowania opóźnień (ICMP Ping, SmokePing), stabilności (Jitter, Packet Loss, MOS), przepustowości SLA (Ookla, Cloudflare, Fast.com), tras MTR oraz dostępności DNS/HTTP. Pełna historia zmian znajduje się w [`./CHANGELOG.md`](./CHANGELOG.md).
+Samohostowana konsola telemetrii i diagnostyki sieciowej (NOC) w Go do ciągłego monitorowania opóźnień (ICMP Ping, SmokePing), stabilności (Jitter, Packet Loss, MOS), przepustowości (Ookla, Cloudflare, Fast.com), tras MTR oraz dostępności DNS/HTTP. Pełna historia zmian znajduje się w [`./CHANGELOG.md`](./CHANGELOG.md).
+
+## Ostatnie zmiany (`v0.11.0` – 2026-12-04)
+
+- **Powiadomienie o nowej wersji z GitHub:** endpoint `GET /api/version/check` z 1-godzinnym cache, plakietka w nagłówku oraz jednorazowy popup po wejściu do panelu sprawdzający najnowsze wydanie `avn3r90/netprobe`.
+- **Motywy interfejsu (Ciemny / Jasny / Wysoki kontrast):** przełącznik w nagłówku (`☀️ JASNY` / `◐ KONTRAST` / `🌙 CIEMNY`) z zapisem wyboru w `localStorage` i automatyczną adaptacją kolorów wykresów `Chart.js`.
+- **Czysty monitoring techniczny:** usunięto odniesienia do SLA, UKE, umów i reklamacji z interfejsu, logów, alertów oraz raportów PDF.
 
 ## Podgląd interfejsu
 
-| Konsola główna NOC (topologia, KPI, utrata pakietów, SLA, MTR) | Analityka opóźnień (SmokePing, percentyle p50/p95/p99, heatmapa) |
+| Konsola główna NOC (topologia, KPI, utrata pakietów, prędkość, MTR) | Analityka opóźnień (SmokePing, percentyle p50/p95/p99, heatmapa) |
 | :---: | :---: |
 | ![Konsola główna NetProbe](./docs/screenshots/dashboard.png) | ![Analityka opóźnień i heatmapa SmokePing](./docs/screenshots/latency-smokeping.jpg) |
 
@@ -43,7 +49,7 @@ Wymagania: Linux (x86_64 lub ARM, np. Raspberry Pi / VPS / homelab) z zainstalow
 - **Go** (`net/http` stdlib, wbudowane zasoby webowe przez `embed`, architektura bounded-memory z buforem pierścieniowym i semaforami workerów)
 - **SQLite** przez `modernc.org/sqlite` (czyste Go, bez CGO) z trybem WAL, retencją 14 dni oraz automatycznym `VACUUM` i `wal_checkpoint(TRUNCATE)`
 - **Diagnostyka sieciowa**: `pro-bing` (ICMP), `showwin/speedtest-go` (Ookla) + natywne testy Cloudflare Edge / Netflix Fast.com, systemowe `mtr` / `traceroute`, `Traffic Guard` (`/proc/net/dev` na Linuxie / `GetIfTable2Ex` na Windows)
-- **Raporty PDF**: `jung-kurt/gofpdf` (eksport pełnych audytów 3x oraz rejestrów zdarzeń i historii reklamacyjnych zgodnych z metodyką UKE)
+- **Raporty PDF**: `jung-kurt/gofpdf` (eksport pełnych audytów technicznych 3x, historii 14-dniowej oraz rejestrów zdarzeń)
 - **Frontend**: Vanilla JS + CSS + `Chart.js` (tryb Multi-Ping oraz SmokePing z heatmapą rozkładu opóźnień)
 - **Docker**: wieloetapowy build statycznej binarki (`CGO_ENABLED=0`) na bazie `alpine:latest` z limitami zasobów (`mem_limit: 1g`, `GOMEMLIMIT=800MiB`, `pids_limit: 100`) i wątkiem nadzorczym cgroups Watchdog
 
@@ -57,7 +63,7 @@ Wymagania: Linux (x86_64 lub ARM, np. Raspberry Pi / VPS / homelab) z zainstalow
 │   ├── db/                # SQLite (WAL, migracje, downsampling, retencja, VACUUM)
 │   ├── geo/               # Detekcja publicznego IP, ISP i geolokalizacji
 │   ├── monitor/           # Silnik pomiarowy (Ping, DNS, HTTP, MTR, Speedtest, Bufferbloat, Traffic Guard)
-│   ├── pdf/               # Generator raportów PDF (audyt zbiorczy, historia SLA, rejestr awarii)
+│   ├── pdf/               # Generator raportów PDF (audyt zbiorczy, historia 14 dni, rejestr zdarzeń)
 │   ├── system/            # Wątek nadzorczy RAM (Watchdog cgroup v1/v2 + load-shedding)
 │   └── web/               # Serwer HTTP, API REST oraz embedowany interfejs WWW (static/)
 ├── Dockerfile             # Wieloetapowy build statycznej binarki na Alpine Linux
@@ -70,9 +76,9 @@ Wymagania: Linux (x86_64 lub ARM, np. Raspberry Pi / VPS / homelab) z zainstalow
 
 - **Ciągły monitoring wielopunktowy:** Ping ICMP, Jitter, Packet Loss, dostępność HTTP/HTTPS oraz porównanie resolverów DNS (System, `8.8.8.8`, `9.9.9.9`, `208.67.222.222`, `94.140.14.14`).
 - **Wizualizacja SmokePing i Heatmapa:** Tryb mediany `p50` z chmurą rozrzutu (`Min..P95..Max`) oraz podziałem próbek na 5 koszyków opóźnień.
-- **Wielosilnikowy Speedtest i Traffic Guard:** Testy Ookla, Cloudflare i Fast.com z automatycznym fallbackiem kaskadowym oraz wstępną weryfikacją ciszy sieciowej w LAN (wg wytycznych UKE PRO Speed Test).
+- **Wielosilnikowy Speedtest i Traffic Guard:** Testy Ookla, Cloudflare i Fast.com z automatycznym fallbackiem kaskadowym oraz wstępną weryfikacją ciszy sieciowej w LAN przed pomiarem.
 - **Diagnostyka tras (MTR) i Bufferbloat:** Automatyczna rotacja celów Tier-1 przy wykryciu strat pakietów oraz ocena opóźnień pod obciążeniem (`A+..F`).
-- **Certyfikowany Audyt Pełny & Raporty PDF:** 3 niezależne serie pomiarowe per moduł, klasyfikacja awarii trwałych (`> 1 min`) vs chwilowych oraz gotowy wniosek reklamacyjny PDF (art. 104 / 106 Prawa Telekomunikacyjnego).
+- **Audyt Pełny & Raporty PDF:** 3 niezależne serie pomiarowe per moduł, klasyfikacja awarii trwałych (`> 1 min`) vs chwilowych oraz techniczne raporty diagnostyczne PDF.
 - **Samoobrona pamięciowa (Watchdog):** Monitorowanie rzeczywistego zużycia RAM w cgroups (z odjęciem zwalnialnego `inactive_file` page cache), load-shedding powyżej 70% i bezpieczny restart (`exit 42`) powyżej 90%.
 
 ## Uruchomienie natywne na Linuxie (bez Dockera)
@@ -117,9 +123,3 @@ sudo ./netprobe
 | `GOMEMLIMIT` | `800MiB` | Wewnętrzny limit pamięci runtime Go (poniżej limitu kontenera) |
 | `GOGC` | `100` | Agresywność odśmiecacza pamięci Go |
 | `TZ` | `Europe/Warsaw` | Strefa czasowa dla wykresów, logów i raportów PDF |
-
-## Ostatnie wydanie (`v0.10.1` – 2026-12-04)
-
-- **Rozdzielenie widoków `MULTI-PING` i `SMOKEPING`:**
-  - Główny panel `1. TELEMETRIA OPÓŹNIEŃ` jest teraz dedykowany wyłącznie do czytelnego podglądu wielopunktowego (`MULTI-PING`: Router, ISP, `8.8.8.8`, Własne), bez przełącznika trybu i selektora celu na ekranie głównym.
-  - Tryb **SmokePing** (chmura rozrzutu `Min..P95..Max`, mediana `P50`, średnia `Avg`, `Max Spike`) został przeniesiony do modalu rozszerzonego (**`☁️ SMOKEPING & ANALIZA`**) — aktywuje się automatycznie po wybraniu dowolnego pojedynczego celu w filtrze.

@@ -187,7 +187,7 @@ func (e *Engine) Stop() {
 	log.Println("[ENGINE] Network monitoring engine stopped.")
 }
 
-// CheckTrafficSilence runs pre-flight network background traffic verification modeled after UKE PRO Speed Test.
+// CheckTrafficSilence runs pre-flight network background traffic verification before a throughput test.
 func (e *Engine) CheckTrafficSilence() (*TrafficGuardResult, error) {
 	enabled := e.store.GetSetting("traffic_guard_enabled", "1") == "1"
 	if !enabled {
@@ -309,11 +309,11 @@ func (e *Engine) evaluateSpeedSLA(sample *db.SpeedtestSample) {
 		minExpected := nominalDown * (thresholdPercent / 100.0)
 		if sample.DownloadMbps < minExpected {
 			achievedPercent := (sample.DownloadMbps / nominalDown) * 100.0
-			desc := fmt.Sprintf("Przepustowość pobierania drastycznie spadła do %.1f Mbps (zaledwie %.1f%% wartości deklarowanej w umowie: %.0f Mbps). Próg alertu SLA to %.0f%% (%.1f Mbps).",
+			desc := fmt.Sprintf("Przepustowość pobierania spadła do %.1f Mbps (%.1f%% wartości bazowej: %.0f Mbps). Próg alertu to %.0f%% (%.1f Mbps).",
 				sample.DownloadMbps, achievedPercent, nominalDown, thresholdPercent, minExpected)
 
 			if sample.TrafficGuardStatus == "BUSY" {
-				desc += fmt.Sprintf(" [UWAGA UKE]: W trakcie pomiaru wykryto ruch w tle sieci lokalnej (%.2f Mbps). Wynik może wynikać z aktywności urządzeń w sieci LAN i nie stanowi podstawy do formalnej reklamacji SLA.", sample.BackgroundTrafficMbps)
+				desc += fmt.Sprintf(" [UWAGA LAN]: W trakcie pomiaru wykryto ruch w tle sieci lokalnej (%.2f Mbps). Wynik może wynikać z aktywności innych urządzeń w sieci LAN.", sample.BackgroundTrafficMbps)
 			}
 
 			endTime := sample.Timestamp.Add(20 * time.Second)
@@ -327,12 +327,12 @@ func (e *Engine) evaluateSpeedSLA(sample *db.SpeedtestSample) {
 				IsActive:        false,
 				DurationSeconds: 20,
 			})
-			log.Printf("[SLA] >>> WYKRYTO ZANIŻONĄ PRZEPUSTOWOŚĆ (NARUSZENIE SLA): %s", desc)
+			log.Printf("[SPEED] >>> WYKRYTO ZANIŻONĄ PRZEPUSTOWOŚĆ: %s", desc)
 			if e.alerter != nil {
 				e.alerter.NotifyAsync(AlertEvent{
 					Type:      "SLA_DEGRADATION",
 					Severity:  "warning",
-					Title:     fmt.Sprintf("NetProbe SLA // Spadek przepustowości (%.1f Mbps)", sample.DownloadMbps),
+					Title:     fmt.Sprintf("NetProbe // Spadek przepustowości (%.1f Mbps)", sample.DownloadMbps),
 					Message:   desc,
 					Timestamp: sample.Timestamp,
 				})
@@ -1765,7 +1765,7 @@ func (e *Engine) RunFullAuditCycle(reason string) (*db.AuditRun, error) {
 	}
 
 	// =========================================================================
-	// Określenie statusu ogólnego - rzetelna ocena operatorska (RFC 6349 / UKE / Rozporządzenie UE 2015/2120)
+	// Określenie statusu ogólnego - ocena techniczna jakości łącza (RFC 6349)
 	// Ważne: Strata pakietów na węźle pośrednim (np. rate-limiting ICMP na routerze szkieletowym ISP WAN)
 	// przy 0% straty na węźle docelowym NIE JEST awarią łącza abonenckiego.
 	// Pojedynczy brak odpowiedzi na pakiet w tracert (np. 1 z 3 prób = 33.3% z powodu rate-limitingu)
@@ -1785,12 +1785,12 @@ func (e *Engine) RunFullAuditCycle(reason string) (*db.AuditRun, error) {
 	if isCriticalPingLoss || isTargetOutage || isCriticalSLA || isCriticalMOS {
 		audit.OverallStatus = "AWARIA / KRYTYCZNA DEGRADACJA"
 	} else if isDegradedPingLoss || isTargetDegraded || isDegradedSLA || isDegradedBuffer || isDegradedMOS {
-		audit.OverallStatus = "POGORSZONA JAKOŚĆ / DEGRADACJA SLA"
+		audit.OverallStatus = "POGORSZONA JAKOŚĆ / DEGRADACJA ŁĄCZA"
 	} else {
-		audit.OverallStatus = "OPTYMALNE (Zgodne z umową)"
+		audit.OverallStatus = "OPTYMALNE (W normie)"
 	}
 
-	audit.Summary = fmt.Sprintf("Download: %.1f Mbps (%.1f%% SLA), Upload: %.1f Mbps. Ping śr: %.1f ms (Jitter: %.1f ms, Strata: %.1f%%). Wynik MOS: %.2f (%s). Buforowanie Bufferbloat: Klasa %s. Najszybszy DNS: %s (%.1f ms). MTR do %s: %d przeskoków (cel docelowy: %.1f%% strat).",
+	audit.Summary = fmt.Sprintf("Download: %.1f Mbps (%.1f%% bazy), Upload: %.1f Mbps. Ping śr: %.1f ms (Jitter: %.1f ms, Strata: %.1f%%). Wynik MOS: %.2f (%s). Buforowanie Bufferbloat: Klasa %s. Najszybszy DNS: %s (%.1f ms). MTR do %s: %d przeskoków (cel docelowy: %.1f%% strat).",
 		audit.DownloadMbps, audit.SLARealizationPercent, audit.UploadMbps,
 		audit.AvgPingMs, audit.JitterMs, audit.PacketLoss,
 		audit.MOSScore, audit.MOSQuality,

@@ -59,9 +59,9 @@ func TestAutoMTRTargetRotation(t *testing.T) {
 }
 
 func TestAuditOverallStatusEvaluation(t *testing.T) {
-	// Scenario 1: Great user connection (577 Mbps, 96.3% SLA, 2.5ms ping, 0% loss, MOS 4.41, BB class B)
+	// Scenario 1: Great user connection (577 Mbps, 96.3% baseline, 2.5ms ping, 0% loss, MOS 4.41, BB class B)
 	// Even if MTR tracert reports 10% avgTargetLoss due to transit ICMP rate-limiting,
-	// because packet loss is 0.0%, status MUST be OPTYMALNE (Zgodne z umową).
+	// because packet loss is 0.0%, status MUST be OPTYMALNE (W normie).
 	avgTargetLoss := 10.0
 	packetLoss := 0.0
 	slaPercent := 96.3
@@ -83,12 +83,12 @@ func TestAuditOverallStatusEvaluation(t *testing.T) {
 	if isCriticalPingLoss || isTargetOutage || isCriticalSLA || isCriticalMOS {
 		status = "AWARIA / KRYTYCZNA DEGRADACJA"
 	} else if isDegradedPingLoss || isTargetDegraded || isDegradedSLA || isDegradedBuffer || isDegradedMOS {
-		status = "POGORSZONA JAKOŚĆ / DEGRADACJA SLA"
+		status = "POGORSZONA JAKOŚĆ / DEGRADACJA ŁĄCZA"
 	} else {
-		status = "OPTYMALNE (Zgodne z umową)"
+		status = "OPTYMALNE (W normie)"
 	}
 
-	if status != "OPTYMALNE (Zgodne z umową)" {
+	if status != "OPTYMALNE (W normie)" {
 		t.Fatalf("Expected OPTYMALNE for healthy connection, got %s", status)
 	}
 }

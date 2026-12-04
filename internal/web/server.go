@@ -24,22 +24,24 @@ import (
 var staticFS embed.FS
 
 type Server struct {
-	cfg       *config.Config
-	store     *db.Store
-	geoSvc    *geo.Service
-	engine    *monitor.Engine
-	mux       *http.ServeMux
-	startTime time.Time
+	cfg            *config.Config
+	store          *db.Store
+	geoSvc         *geo.Service
+	engine         *monitor.Engine
+	versionChecker *VersionChecker
+	mux            *http.ServeMux
+	startTime      time.Time
 }
 
 func NewServer(cfg *config.Config, store *db.Store, geoSvc *geo.Service, engine *monitor.Engine) *Server {
 	s := &Server{
-		cfg:       cfg,
-		store:     store,
-		geoSvc:    geoSvc,
-		engine:    engine,
-		mux:       http.NewServeMux(),
-		startTime: time.Now(),
+		cfg:            cfg,
+		store:          store,
+		geoSvc:         geoSvc,
+		engine:         engine,
+		versionChecker: NewVersionChecker("0.11.0"),
+		mux:            http.NewServeMux(),
+		startTime:      time.Now(),
 	}
 	s.routes()
 	return s
@@ -54,6 +56,7 @@ func (s *Server) Start() error {
 func (s *Server) routes() {
 	// API Endpoints
 	s.mux.HandleFunc("GET /api/status", s.handleStatus)
+	s.mux.HandleFunc("GET /api/version/check", s.handleVersionCheck)
 	s.mux.HandleFunc("GET /api/summary", s.handleSummary)
 	s.mux.HandleFunc("GET /api/series", s.handleSeries)
 	s.mux.HandleFunc("GET /api/speedtests", s.handleSpeedtests)
@@ -243,6 +246,14 @@ func (s *Server) handleTestAlert(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"status": "sent"})
+}
+
+func (s *Server) handleVersionCheck(w http.ResponseWriter, r *http.Request) {
+	if s.versionChecker == nil {
+		writeJSON(w, http.StatusOK, VersionCheckResult{CurrentVersion: "0.11.0"})
+		return
+	}
+	writeJSON(w, http.StatusOK, s.versionChecker.Check())
 }
 
 func (s *Server) handleLatestDualStack(w http.ResponseWriter, r *http.Request) {

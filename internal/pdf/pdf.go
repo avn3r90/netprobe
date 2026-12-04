@@ -145,7 +145,7 @@ func GenerateAuditReportPDF(audit *db.AuditRun, geoInfo *geo.Info, cfg *config.C
 		pdf.SetY(-12)
 		pdf.SetFont("Arial", "I", 7.5)
 		pdf.SetTextColor(colSlateMuted[0], colSlateMuted[1], colSlateMuted[2])
-		leftText := cleanStr("NetProbe v0.8.0 // Raport Certyfikowanego Audytu Lacza (Rozporzadzenie PE i Rady UE 2015/2120 / UKE)")
+		leftText := cleanStr("NetProbe // Raport Techniczny Audytu Lacza i Telemetrii Sieciowej")
 		rightText := fmt.Sprintf("Strona %d z {nb}", pdf.PageNo())
 		pdf.CellFormat(120, 8, leftText, "", 0, "L", false, 0, "")
 		pdf.CellFormat(62, 8, rightText, "", 0, "R", false, 0, "")
@@ -158,7 +158,7 @@ func GenerateAuditReportPDF(audit *db.AuditRun, geoInfo *geo.Info, cfg *config.C
 	}
 
 	// =========================================================================
-	// STRONA 1: PODSUMOWANIE WYKONAWCZE, WERYFIKACJA SLA I BUFFERBLOAT
+	// STRONA 1: PODSUMOWANIE WYKONAWCZE, PRZEPUSTOWOSC I BUFFERBLOAT
 	// =========================================================================
 	pdf.AddPage()
 
@@ -172,7 +172,7 @@ func GenerateAuditReportPDF(audit *db.AuditRun, geoInfo *geo.Info, cfg *config.C
 	pdf.SetXY(18, 18)
 	pdf.SetFont("Arial", "B", 15)
 	pdf.SetTextColor(colCyanGlow[0], colCyanGlow[1], colCyanGlow[2])
-	pdf.CellFormat(140, 6.5, cleanStr("NETPROBE // RAPORT AUDYTU JAKOSCI LACZA I SLA"), "", 1, "L", false, 0, "")
+	pdf.CellFormat(140, 6.5, cleanStr("NETPROBE // RAPORT AUDYTU JAKOSCI LACZA"), "", 1, "L", false, 0, "")
 
 	pdf.SetX(18)
 	pdf.SetFont("Arial", "", 8.5)
@@ -265,7 +265,7 @@ func GenerateAuditReportPDF(audit *db.AuditRun, geoInfo *geo.Info, cfg *config.C
 	drawParamVal(fmt.Sprintf("%.0f Mbps", nomDown), true, false, nil)
 	drawParamVal(fmt.Sprintf("%.0f Mbps", nomUp), true, false, nil)
 	drawParamVal(audit.MTRTarget, true, false, nil)
-	drawParamVal("Rozporzadzenie UE 2015/2120", true, false, colCyanGlow)
+	drawParamVal("RFC 6349 / ITU-T G.107", true, false, colCyanGlow)
 	pdf.Ln(7)
 
 	// --- GLOBAL VERDICT BANNER (BEZ NACHODZENIA TEKSTU) ---
@@ -280,22 +280,22 @@ func GenerateAuditReportPDF(audit *db.AuditRun, geoInfo *geo.Info, cfg *config.C
 		bannerBorder = colGreenBorder
 		bannerTxt = colGreenDark
 		stripeCol = colGreenBorder
-		bannerTitle = "[ V ] STATUS AUDYTU: WYNIK POZYTYWNY - PARAMETRY ZGODNE Z UMOWA (SLA)"
-		bannerDesc = "Wszystkie zbadane parametry jakosciowe (przepustowosc, opoznienia, fluktuacja jitter, brak strat pakietow) spelniaja normy operatorskie i wymogi kontraktowe SLA."
+		bannerTitle = "[ V ] STATUS AUDYTU: WYNIK POZYTYWNY - PARAMETRY LACZA W NORMIE"
+		bannerDesc = "Wszystkie zbadane parametry techniczne (przepustowosc, opoznienia, jitter, brak strat pakietow) mieszcza sie w przyjetych normach."
 	} else if isFail {
 		bannerBg = colRedBg
 		bannerBorder = colRedBorder
 		bannerTxt = colRedDark
 		stripeCol = colRedBorder
 		bannerTitle = "[ X ] STATUS AUDYTU: AWARIA / KRYTYCZNA DEGRADACJA PARAMETROW"
-		bannerDesc = "Odnotowano powazne nieprawidlowosci: znaczna utrate pakietow, nienalezyte wykonanie przepustowosci SLA lub krytyczny spadek wskaznika jakosci transmisji glosu MOS."
+		bannerDesc = "Odnotowano powazne nieprawidlowosci: znaczna utrate pakietow, silny spadek przepustowosci lub krytyczny spadek wskaznika jakosci transmisji glosu MOS."
 	} else {
 		bannerBg = colAmberBg
 		bannerBorder = colAmberBorder
 		bannerTxt = colAmberDark
 		stripeCol = colAmberBorder
-		bannerTitle = "[ ! ] STATUS AUDYTU: POGORSZONA JAKOSC / DEGRADACJA PARAMETROW SLA"
-		bannerDesc = "Wykryto odchylenia od normy jakosciowej: obnizona przepustowosc wzgledem umowy lub podwyzszone opoznienia pod obciazeniem (buforowanie buforbloat)."
+		bannerTitle = "[ ! ] STATUS AUDYTU: POGORSZONA JAKOSC / DEGRADACJA PARAMETROW"
+		bannerDesc = "Wykryto odchylenia od normy jakosciowej: obnizona przepustowosc wzgledem wartosci bazowej lub podwyzszone opoznienia pod obciazeniem (bufferbloat)."
 	}
 
 	bannerY := pdf.GetY()
@@ -374,11 +374,11 @@ func GenerateAuditReportPDF(audit *db.AuditRun, geoInfo *geo.Info, cfg *config.C
 	// 1. Throughput KPI
 	dlColor := colGreenText
 	dlPillType := "GOOD"
-	dlPillText := fmt.Sprintf("%.1f%% SLA // WZOROWO", audit.SLARealizationPercent)
+	dlPillText := fmt.Sprintf("%.1f%% BAZY // WZOROWO", audit.SLARealizationPercent)
 	if audit.SLARealizationPercent > 0 && audit.SLARealizationPercent < 70 {
 		dlColor = colRedText
 		dlPillType = "BAD"
-		dlPillText = fmt.Sprintf("%.1f%% SLA // DEGRADACJA", audit.SLARealizationPercent)
+		dlPillText = fmt.Sprintf("%.1f%% BAZY // SPADEK", audit.SLARealizationPercent)
 	}
 	renderKpiTile(0, "PRZEPUSTOWOSC (DOWNLOAD)", fmt.Sprintf("%.1f Mbps", audit.DownloadMbps),
 		fmt.Sprintf("Śr. Upload: %.1f Mbps", audit.UploadMbps), dlPillText, dlPillType, dlColor)
@@ -431,16 +431,16 @@ func GenerateAuditReportPDF(audit *db.AuditRun, geoInfo *geo.Info, cfg *config.C
 
 	pdf.SetY(tileY + tileH + 5)
 
-	// --- SECTION 2: TEST PRZEPUSTOWOSCI LACZA I SLA (3 PROBY) ---
-	sec2Badge := "[ ZGODNE Z UMOWA - 190% SLA ]"
+	// --- SECTION 2: TEST PRZEPUSTOWOSCI LACZA (3 PROBY) ---
+	sec2Badge := "[ W NORMIE - 100% BAZY ]"
 	sec2Type := "GOOD"
 	if audit.SLARealizationPercent > 0 && audit.SLARealizationPercent < 70 {
-		sec2Badge = "[ DEGRADACJA SLA // <70% ]"
+		sec2Badge = "[ SPADEK PRZEPUSTOWOSCI // <70% ]"
 		sec2Type = "BAD"
 	} else if audit.SLARealizationPercent > 0 {
-		sec2Badge = fmt.Sprintf("[ ZGODNE Z UMOWA (%.0f%% SLA) ]", audit.SLARealizationPercent)
+		sec2Badge = fmt.Sprintf("[ W NORMIE (%.0f%% BAZY) ]", audit.SLARealizationPercent)
 	}
-	drawSectionHeader(pdf, 2, "TEST PRZEPUSTOWOSCI LACZA I WERYFIKACJA KONTRAKTU SLA (3 PROBY)", sec2Badge, sec2Type)
+	drawSectionHeader(pdf, 2, "TEST PRZEPUSTOWOSCI LACZA (3 PROBY)", sec2Badge, sec2Type)
 
 	// Speedtest 3-runs box
 	boxY := pdf.GetY()
@@ -479,11 +479,11 @@ func GenerateAuditReportPDF(audit *db.AuditRun, geoInfo *geo.Info, cfg *config.C
 		pdf.CellFormat(95, 4, cleanStr("Pomiary wieloprobkowe zrealizowane pomyslnie."), "", 1, "L", false, 0, "")
 	}
 
-	// Right column: Final SLA Comparison
+	// Right column: Baseline Comparison
 	pdf.SetXY(120, boxY+3)
 	pdf.SetFont("Arial", "B", 8)
 	pdf.SetTextColor(colSlateDark[0], colSlateDark[1], colSlateDark[2])
-	pdf.CellFormat(70, 4, cleanStr("WYNIK KONTRAKTOWY SLA:"), "", 1, "L", false, 0, "")
+	pdf.CellFormat(70, 4, cleanStr("POROWNANIE Z BAZA:"), "", 1, "L", false, 0, "")
 
 	pdf.SetXY(120, boxY+8)
 	pdf.SetFont("Arial", "B", 9)
@@ -492,23 +492,23 @@ func GenerateAuditReportPDF(audit *db.AuditRun, geoInfo *geo.Info, cfg *config.C
 	} else {
 		pdf.SetTextColor(colRedText[0], colRedText[1], colRedText[2])
 	}
-	pdf.CellFormat(70, 4.5, cleanStr(fmt.Sprintf("Download sr: %.1f Mbps (Umowa: %.0f Mbps)", audit.DownloadMbps, nomDown)), "", 1, "L", false, 0, "")
+	pdf.CellFormat(70, 4.5, cleanStr(fmt.Sprintf("Download sr: %.1f Mbps (Baza: %.0f Mbps)", audit.DownloadMbps, nomDown)), "", 1, "L", false, 0, "")
 
 	pdf.SetXY(120, boxY+13.5)
 	pdf.SetFont("Arial", "B", 8)
-	pdf.CellFormat(70, 4, cleanStr(fmt.Sprintf("Realizacja SLA: %.1f%%", audit.SLARealizationPercent)), "", 1, "L", false, 0, "")
+	pdf.CellFormat(70, 4, cleanStr(fmt.Sprintf("Osiagnieto: %.1f%% bazy", audit.SLARealizationPercent)), "", 1, "L", false, 0, "")
 
 	pdf.SetXY(120, boxY+18)
 	pdf.SetFont("Arial", "", 7)
 	pdf.SetTextColor(colSlateMuted[0], colSlateMuted[1], colSlateMuted[2])
-	pdf.CellFormat(70, 3.5, cleanStr(fmt.Sprintf("Upload sr: %.1f Mbps (Umowa: %.0f Mbps)", audit.UploadMbps, nomUp)), "", 1, "L", false, 0, "")
+	pdf.CellFormat(70, 3.5, cleanStr(fmt.Sprintf("Upload sr: %.1f Mbps (Baza: %.0f Mbps)", audit.UploadMbps, nomUp)), "", 1, "L", false, 0, "")
 
 	pdf.SetY(boxY + 26)
 
-	// Speed SLA legal note
+	// Throughput technical note
 	pdf.SetFont("Arial", "", 7.5)
 	pdf.SetTextColor(colBodyText[0], colBodyText[1], colBodyText[2])
-	slaNote := fmt.Sprintf("Zgodnie z Rozporzadzeniem PE i Rady (UE) 2015/2120 oraz wytycznymi UKE, trwaly spadek predkosci ponizej 70%% wartosci deklarowanej stanowi nienalezyte wykonanie umowy. W biezacym audycie zmierzona wartosc wynosi %.1f%% SLA.", audit.SLARealizationPercent)
+	slaNote := fmt.Sprintf("Prog ostrzegawczy spadku przepustowosci ustawiono na 70%% wartosci bazowej. W biezacym audycie zmierzona wartosc wynosi %.1f%% predkosci bazowej.", audit.SLARealizationPercent)
 	pdf.MultiCell(182, 3.8, cleanStr(slaNote), "", "L", false)
 	pdf.Ln(4)
 
@@ -686,7 +686,7 @@ func GenerateAuditReportPDF(audit *db.AuditRun, geoInfo *geo.Info, cfg *config.C
 
 	pdf.SetY(mtrBoxY + 32)
 
-	// --- SECTION 7: CERTYFIKAT ZGODNOSCI I KLAUZULA PRAWNA UKE / UE 2015/2120 ---
+	// --- SECTION 7: METODOLOGIA POMIARU TELEMETRYCZNEGO ---
 	pdf.SetFillColor(colCardBg[0], colCardBg[1], colCardBg[2])
 	pdf.SetDrawColor(colBorder[0], colBorder[1], colBorder[2])
 	certY := pdf.GetY()
@@ -699,12 +699,12 @@ func GenerateAuditReportPDF(audit *db.AuditRun, geoInfo *geo.Info, cfg *config.C
 	pdf.SetXY(20, certY+2)
 	pdf.SetFont("Arial", "B", 7.5)
 	pdf.SetTextColor(colSlateDark[0], colSlateDark[1], colSlateDark[2])
-	pdf.CellFormat(170, 3.5, cleanStr("CERTYFIKAT OBIEKTYWNEGO POMIARU JAKOSCI USLUGI (UKE / KOMISJA EUROPEJSKA):"), "", 1, "L", false, 0, "")
+	pdf.CellFormat(170, 3.5, cleanStr("METODOLOGIA OBIEKTYWNEGO POMIARU JAKOSCI LACZA:"), "", 1, "L", false, 0, "")
 
 	pdf.SetXY(20, certY+6)
 	pdf.SetFont("Arial", "", 6.8)
 	pdf.SetTextColor(colBodyText[0], colBodyText[1], colBodyText[2])
-	legalNotice := "Niniejszy raport stanowi dowod techniczny wykonany narzedziem telemetrycznym NetProbe dzialajacym bezposrednio w punkcie styku sieci abonenckiej. Zgodnie z art. 4 ust. 4 Rozporzadzenia PE i Rady (UE) 2015/2120 oraz art. 106 Prawa Telekomunikacyjnego, znaczace, ciagle lub regularnie powtarzajace sie rozbieznosci pomiedzy rzeczywistym wykonaniem a warunkami umowy stanowia nienalezyte wykonanie umowy i uprawniaja abonenta do roszczen reklamacyjnych, odszkodowania lub rozwiazania umowy z winy operatora."
+	legalNotice := "Niniejszy raport stanowi dokumentacje techniczna wykonana narzedziem telemetrycznym NetProbe dzialajacym w lokalnym punkcie styku sieci. Pomiary obejmuja wieloprobkowa analize przepustowosci (RFC 6349), badanie buforowania pod obciazeniem (Bufferbloat), ocene jakosci polaczen glosowych VoIP (MOS ITU-T G.107) oraz sledzenie sciezki routingu MTR."
 	pdf.MultiCell(170, 3.2, cleanStr(legalNotice), "", "L", false)
 
 	var buf bytes.Buffer
@@ -714,7 +714,7 @@ func GenerateAuditReportPDF(audit *db.AuditRun, geoInfo *geo.Info, cfg *config.C
 	return buf.Bytes(), nil
 }
 
-// GenerateHistoryReportPDF generates a 14-day complaint dossier for ISP / UKE
+// GenerateHistoryReportPDF generates a 14-day technical telemetry report
 func GenerateHistoryReportPDF(
 	audits []db.AuditRun,
 	incidents []db.Incident,
@@ -740,7 +740,7 @@ func GenerateHistoryReportPDF(
 		pdf.SetY(-12)
 		pdf.SetFont("Arial", "I", 7.5)
 		pdf.SetTextColor(colSlateMuted[0], colSlateMuted[1], colSlateMuted[2])
-		leftText := cleanStr("NetProbe v0.8.0 // Raport Reklamacyjny Historii Pomiarow (UKE / Rozporzadzenie PE i Rady UE 2015/2120)")
+		leftText := cleanStr("NetProbe // Raport Historii Pomiarow i Stabilnosci Lacza (14 dni)")
 		rightText := fmt.Sprintf("Strona %d z {nb}", pdf.PageNo())
 		pdf.CellFormat(120, 8, leftText, "", 0, "L", false, 0, "")
 		pdf.CellFormat(62, 8, rightText, "", 0, "R", false, 0, "")
@@ -762,13 +762,13 @@ func GenerateHistoryReportPDF(
 	pdf.SetX(18)
 	pdf.SetFont("Arial", "", 8.5)
 	pdf.SetTextColor(226, 232, 240)
-	pdf.CellFormat(140, 4.5, cleanStr("Kompletne zestawienie dowodowe jakosci swiadczenia uslugi dostepu do Internetu (retencja do 14 dni)"), "", 1, "L", false, 0, "")
+	pdf.CellFormat(140, 4.5, cleanStr("Kompletne zestawienie telemetryczne jakosci i stabilnosci lacza (retencja do 14 dni)"), "", 1, "L", false, 0, "")
 
 	pdf.SetX(18)
 	pdf.SetFont("Arial", "I", 7.5)
 	pdf.SetTextColor(148, 163, 184)
 	nowFormatted := time.Now().Format("2006-01-02 15:04:05")
-	pdf.CellFormat(140, 4.5, cleanStr(fmt.Sprintf("Wygenerowano: %s  |  Okres analizy: Ostatnie 14 dni  |  Podstawa: UKE / Prawo Telekomunikacyjne", nowFormatted)), "", 1, "L", false, 0, "")
+	pdf.CellFormat(140, 4.5, cleanStr(fmt.Sprintf("Wygenerowano: %s  |  Okres analizy: Ostatnie 14 dni  |  Tryb: Monitoring Techniczny", nowFormatted)), "", 1, "L", false, 0, "")
 
 	pdf.SetY(46)
 
@@ -832,8 +832,8 @@ func GenerateHistoryReportPDF(
 	drawVal(routerIP, true)
 	pdf.Ln(6)
 
-	drawCell("Predkosc w umowie (DL):", false)
-	drawCell("Predkosc w umowie (UL):", false)
+	drawCell("Predkosc bazowa (DL):", false)
+	drawCell("Predkosc bazowa (UL):", false)
 	drawCell("Zarejestrowane audyty:", false)
 	drawCell("Zarejestrowane incydenty:", false)
 	pdf.Ln(4)
@@ -926,7 +926,7 @@ func GenerateHistoryReportPDF(
 		pdf.CellFormat(26, 5, cleanStr("Data i Czas"), "1", 0, "C", true, 0, "")
 		pdf.CellFormat(38, 5, cleanStr("Tryb / Powod"), "1", 0, "L", true, 0, "")
 		pdf.CellFormat(30, 5, cleanStr("Predkosc (DL/UL)"), "1", 0, "C", true, 0, "")
-		pdf.CellFormat(20, 5, cleanStr("SLA %"), "1", 0, "C", true, 0, "")
+		pdf.CellFormat(20, 5, cleanStr("Baza %"), "1", 0, "C", true, 0, "")
 		pdf.CellFormat(24, 5, cleanStr("Ping / Strata"), "1", 0, "C", true, 0, "")
 		pdf.CellFormat(14, 5, cleanStr("MOS"), "1", 0, "C", true, 0, "")
 		pdf.CellFormat(14, 5, cleanStr("Bufor"), "1", 0, "C", true, 0, "")
@@ -957,7 +957,7 @@ func GenerateHistoryReportPDF(
 				pdf.CellFormat(26, 5, cleanStr("Data i Czas"), "1", 0, "C", true, 0, "")
 				pdf.CellFormat(38, 5, cleanStr("Tryb / Powod"), "1", 0, "L", true, 0, "")
 				pdf.CellFormat(30, 5, cleanStr("Predkosc (DL/UL)"), "1", 0, "C", true, 0, "")
-				pdf.CellFormat(20, 5, cleanStr("SLA %"), "1", 0, "C", true, 0, "")
+				pdf.CellFormat(20, 5, cleanStr("Baza %"), "1", 0, "C", true, 0, "")
 				pdf.CellFormat(24, 5, cleanStr("Ping / Strata"), "1", 0, "C", true, 0, "")
 				pdf.CellFormat(14, 5, cleanStr("MOS"), "1", 0, "C", true, 0, "")
 				pdf.CellFormat(14, 5, cleanStr("Bufor"), "1", 0, "C", true, 0, "")
@@ -1075,7 +1075,7 @@ func GenerateHistoryReportPDF(
 			klasaTextCol := colAmberText
 			klasaBgCol := colAmberBg
 			if inc.IncidentType == "SPEED_DEGRADATION" {
-				klasaText = "SLA SPADEK"
+				klasaText = "SPADEK"
 				klasaTextCol = []int{126, 34, 206} // Purple
 				klasaBgCol = []int{243, 232, 255}
 			} else if isPersistent {
@@ -1164,32 +1164,31 @@ func GenerateHistoryReportPDF(
 		pdf.AddPage()
 	}
 
-	// --- SECTION 4: FORMULARZ WNIOSKU REKLAMACYJNEGO ---
+	// --- SECTION 4: PODSUMOWANIE TECHNICZNE DIAGNOSTYKI ---
 	pdf.SetFont("Arial", "B", 9.5)
 	pdf.SetTextColor(colSlateDark[0], colSlateDark[1], colSlateDark[2])
-	pdf.CellFormat(182, 5.5, cleanStr("4. FORMULARZ I KLAUZULA WNIOSKU REKLAMACYJNEGO DO OPERATORA"), "B", 1, "L", false, 0, "")
+	pdf.CellFormat(182, 5.5, cleanStr("4. PODSUMOWANIE TECHNICZNE DIAGNOSTYKI LACZA"), "B", 1, "L", false, 0, "")
 	pdf.Ln(2)
 
 	claimBoxY := pdf.GetY()
 	pdf.SetFillColor(colCardBg[0], colCardBg[1], colCardBg[2])
 	pdf.SetDrawColor(colBorder[0], colBorder[1], colBorder[2])
-	pdf.Rect(14, claimBoxY, 182, 32, "FD")
+	pdf.Rect(14, claimBoxY, 182, 28, "FD")
 
-	pdf.SetFillColor(colRedBorder[0], colRedBorder[1], colRedBorder[2])
-	pdf.Rect(14, claimBoxY, 3, 32, "F")
+	pdf.SetFillColor(colCyanGlow[0], colCyanGlow[1], colCyanGlow[2])
+	pdf.Rect(14, claimBoxY, 3, 28, "F")
 
 	pdf.SetXY(19, claimBoxY+2)
 	pdf.SetFont("Arial", "B", 7.5)
 	pdf.SetTextColor(colSlateDark[0], colSlateDark[1], colSlateDark[2])
-	pdf.CellFormat(170, 3.5, cleanStr("FORMALNA TRESC ZGLOSZENIA ROSZCZENIA REKLAMACYJNEGO:"), "", 1, "L", false, 0, "")
+	pdf.CellFormat(170, 3.5, cleanStr("UWAGI DIAGNOSTYCZNE DLA OPERATORA / ADMINISTRATORA:"), "", 1, "L", false, 0, "")
 
 	pdf.SetXY(19, claimBoxY+6.5)
 	pdf.SetFont("Arial", "", 7)
 	pdf.SetTextColor(colBodyText[0], colBodyText[1], colBodyText[2])
-	complaintFormula := fmt.Sprintf("W zwiazku z zarejestrowaniem nienalezytego swiadczenia uslugi dostepu do Internetu przez %s w okresie ostatnich 14 dni, niniejszy raport stanowi zalacznik dowodowy do reklamacji z tytulu:\n"+
-		"1. Niedochowania gwarantowanych parametrow jakosciowych przepustowosci (art. 4 ust. 4 Rozporzadzenia PE i Rady UE 2015/2120).\n"+
-		"2. Wystapienia udokumentowanych awarii oraz utraty pakietow, uniemozliwiajacych prawidlowe korzystanie z uslug VoIP, wideokonferencji i streamingu.\n"+
-		"Wnosze o: (a) Niezwloczne usuniecie usterki na stykach sieci transmisyjnej ISP, (b) Udzielenie bonifikaty w oplacie abonamentowej za okres nienalezytego swiadczenia uslugi zgodnie z Regulaminem swiadczenia uslug i Prawem Telekomunikacyjnym.",
+	complaintFormula := fmt.Sprintf("Zestawienie obejmuje pomiary ciagle wykonane przez sonde NetProbe w sieci operatora %s w okresie ostatnich 14 dni.\n"+
+		"1. W przypadku powtarzajacych sie spadkow przepustowosci ponizej progu bazowego nalezy zweryfikowac wysycenie stykow brzegowych oraz harmonogram pomiarow.\n"+
+		"2. Zarejestrowane zaniki polaczenia oraz skoki opoznien wskazuja na niestabilnosc trasy lub przeciazenie wezlow posrednich, co wplywa na ruch czasu rzeczywistego (VoIP/wideo).",
 		ispName)
 	pdf.MultiCell(174, 3.5, cleanStr(complaintFormula), "", "L", false)
 
@@ -1225,7 +1224,7 @@ func GenerateEventsReportPDF(
 		pdf.SetY(-12)
 		pdf.SetFont("Arial", "I", 7.5)
 		pdf.SetTextColor(colSlateMuted[0], colSlateMuted[1], colSlateMuted[2])
-		leftText := cleanStr("NetProbe v0.8.0 // Rejestr Zdarzen i Dziennik Awarii (Prawo Telekomunikacyjne art. 104/106 / UKE)")
+		leftText := cleanStr("NetProbe // Rejestr Zdarzen i Dziennik Incydentow Sieciowych")
 		rightText := fmt.Sprintf("Strona %d z {nb}", pdf.PageNo())
 		pdf.CellFormat(120, 8, leftText, "", 0, "L", false, 0, "")
 		pdf.CellFormat(62, 8, rightText, "", 0, "R", false, 0, "")
@@ -1247,7 +1246,7 @@ func GenerateEventsReportPDF(
 	pdf.SetX(18)
 	pdf.SetFont("Arial", "", 8.5)
 	pdf.SetTextColor(226, 232, 240)
-	pdf.CellFormat(140, 4.5, cleanStr(fmt.Sprintf("Pelna ewidencja incydentow jakosciowych, awarii trwalych (>%d min), dropow i degradacji SLA", threshMin)), "", 1, "L", false, 0, "")
+	pdf.CellFormat(140, 4.5, cleanStr(fmt.Sprintf("Pelna ewidencja incydentow jakosciowych, awarii trwalych (>%d min), dropow i spadkow predkosci", threshMin)), "", 1, "L", false, 0, "")
 
 	pdf.SetX(18)
 	pdf.SetFont("Arial", "I", 7.5)
@@ -1262,7 +1261,7 @@ func GenerateEventsReportPDF(
 	if searchFilter != "" {
 		filterLabel += fmt.Sprintf(" [Filtr: %s]", searchFilter)
 	}
-	pdf.CellFormat(140, 4.5, cleanStr(fmt.Sprintf("Wygenerowano: %s  |  Kryterium: %s  |  Material dowodowy UKE", nowFormatted, filterLabel)), "", 1, "L", false, 0, "")
+	pdf.CellFormat(140, 4.5, cleanStr(fmt.Sprintf("Wygenerowano: %s  |  Kryterium: %s  |  Dziennik telemetryczny", nowFormatted, filterLabel)), "", 1, "L", false, 0, "")
 
 	pdf.SetY(46)
 
@@ -1403,9 +1402,9 @@ func GenerateEventsReportPDF(
 	}
 
 	drawEvtTile(0, "WSZYSTKIE ZDARZENIA", fmt.Sprintf("%d", len(incidents)), "Pelny dziennik", "NEUTRAL")
-	drawEvtTile(1, fmt.Sprintf("TRWALE (>%dM)", threshMin), fmt.Sprintf("%d", persistentCount), "Podstawa reklamacji", "BAD")
+	drawEvtTile(1, fmt.Sprintf("TRWALE (>%dM)", threshMin), fmt.Sprintf("%d", persistentCount), "Ciagly brak lacznosci", "BAD")
 	drawEvtTile(2, fmt.Sprintf("CHWILOWE (<%dM)", threshMin), fmt.Sprintf("%d", transientCount), "Mikro-przerwy", "WARN")
-	drawEvtTile(3, "SPADEK SLA (PREDKOSC)", fmt.Sprintf("%d", slaCount), "Wymogi UKE <70%", "WARN")
+	drawEvtTile(3, "SPADEK PREDKOSCI", fmt.Sprintf("%d", slaCount), "Ponizej progu bazy", "WARN")
 	drawEvtTile(4, "LACZNY DOWNTIME", downtimeStr, "Suma przerw lacza", "BAD")
 	drawEvtTile(5, "UPTIME SYGNALU", fmt.Sprintf("%.2f%%", uptimePct), "Norma: >99.5%", "GOOD")
 
@@ -1471,7 +1470,7 @@ func GenerateEventsReportPDF(
 			klasaTextCol := colAmberText
 			klasaBgCol := colAmberBg
 			if inc.IncidentType == "SPEED_DEGRADATION" {
-				klasaText = "SLA SPADEK"
+				klasaText = "SPADEK"
 				klasaTextCol = []int{126, 34, 206} // Purple
 				klasaBgCol = []int{243, 232, 255}
 			} else if isPersistent {
@@ -1573,14 +1572,14 @@ func GenerateEventsReportPDF(
 	pdf.SetXY(19, legalBoxY+2)
 	pdf.SetFont("Arial", "B", 7.5)
 	pdf.SetTextColor(colSlateDark[0], colSlateDark[1], colSlateDark[2])
-	pdf.CellFormat(170, 3.5, cleanStr("PODSTAWA PRAWNA DOWODU JAKOSCI USLUGI (UKE / KOMISJA EUROPEJSKA):"), "", 1, "L", false, 0, "")
+	pdf.CellFormat(170, 3.5, cleanStr("INFORMACJE TECHNICZNE O KLASYFIKACJI ZDARZEN:"), "", 1, "L", false, 0, "")
 
 	pdf.SetXY(19, legalBoxY+6.5)
 	pdf.SetFont("Arial", "", 6.8)
 	pdf.SetTextColor(colBodyText[0], colBodyText[1], colBodyText[2])
-	legalFormula := fmt.Sprintf("Niniejszy dziennik zdarzen stanowi dowod techniczny wygenerowany przez certyfikowany silnik audytowy NetProbe v0.8.0.\n"+
-		"Zgodnie z art. 106 ust. 1 i 2 ustawy Prawo Telekomunikacyjne oraz Rozporzadzeniem PE i Rady (UE) 2015/2120, dostawca uslug ma obowiazek swiadczenia uslug o okreslonych w umowie parametrach jakosciowych.\n"+
-		"Kazda awaria trwala (>%d min) oraz ciagla degradacja przepustowosci ponizej 70%% deklarowanej wartosci stanowi nienalezyte wykonanie umowy i uprawnia abonenta do zadoscuczynienia, obnizenia abonamentu lub rozwiazania umowy z winy operatora.",
+	legalFormula := fmt.Sprintf("Niniejszy dziennik zdarzen zostal wygenerowany automatycznie przez silnik telemetryczny NetProbe.\n"+
+		"Incydenty klasyfikowane sa wedlug czasu trwania: awarie trwale (>%d min) oznaczaja ciagla niedostepnosc docelowych hostow, natomiast chwilowe dropy (flapy) rejestruja krotkotrwale skoki strat pakietow.\n"+
+		"Zdarzenia spadku przepustowosci sa rejestrowane niezaleznie, gdy zmierzona predkosc pobierania spadnie ponizej zdefiniowanego progu bazowego.",
 		threshMin)
 	pdf.MultiCell(174, 3.5, cleanStr(legalFormula), "", "L", false)
 

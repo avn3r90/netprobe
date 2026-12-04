@@ -27,9 +27,11 @@ let pingChartMode = 'lines'; // 'lines' or 'smoke'
 let smokePingTarget = 'dns'; // 'dns', 'nearest', 'router', 'custom'
 
 document.addEventListener('DOMContentLoaded', () => {
+  initTheme();
   initCharts();
   setupEventListeners();
   refreshAll();
+  checkAppUpdate();
   
   // Fast telemetry poll (5s)
   setInterval(fetchStatus, 5000);
@@ -889,8 +891,8 @@ function updateRibbonHealth() {
     }
   }
 
-  // 4. PRZEPUSTOWOŚĆ (SLA)
-  // Realizacja umowy: Dobry >= 85%, Ostrzeżenie 70% - 84.9%, Zły < 70% (naruszenie SLA wg UKE)
+  // 4. PRZEPUSTOWOŚĆ ŁĄCZA
+  // Wydajność względem prędkości bazowej: Dobry >= 85%, Ostrzeżenie 70% - 84.9%, Zły < 70%
   if (data.latest_speedtest && cachedSettings) {
     const nomDown = cachedSettings.nominal_download_mbps || 300;
     const pct = (data.latest_speedtest.download_mbps / nomDown) * 100.0;
@@ -1215,7 +1217,7 @@ function renderSpeedtestEngineComparison(tests) {
     if (st === 'BUSY') {
       el.className = 'tg-badge tg-busy';
       el.innerText = `⚠️ RUCH ${mbps.toFixed(1)}M`;
-      el.title = `Wykryto aktywność w tle (${mbps.toFixed(2)} Mbps) - wynik obciążony wg UKE`;
+      el.title = `Wykryto aktywność w tle (${mbps.toFixed(2)} Mbps) - łącze obciążone przed testem`;
     } else if (st === 'DISABLED') {
       el.className = 'tg-badge tg-disabled';
       el.innerText = '⚪ WYŁĄCZONY';
@@ -1223,7 +1225,7 @@ function renderSpeedtestEngineComparison(tests) {
     } else {
       el.className = 'tg-badge tg-clear';
       el.innerText = `🛡️ CISZA ${mbps > 0 ? `(${mbps.toFixed(1)}M)` : ''}`;
-      el.title = `Cisza w sieci lokalnej potwierdzona (${mbps.toFixed(2)} Mbps) - certyfikowany UKE`;
+      el.title = `Cisza w sieci lokalnej potwierdzona (${mbps.toFixed(2)} Mbps)`;
     }
   };
 
@@ -1240,17 +1242,17 @@ function renderSpeedtestEngineComparison(tests) {
       const mbps = newestTest.background_traffic_mbps || 0;
       if (st === 'BUSY') {
         modalTgPill.className = 'tg-badge tg-busy';
-        modalTgPill.innerText = `⚠️ RUCH W TLE: ${mbps.toFixed(2)} Mbps (BRAK CISZY UKE)`;
+        modalTgPill.innerText = `⚠️ RUCH W TLE: ${mbps.toFixed(2)} Mbps (ŁĄCZE OBCIĄŻONE)`;
       } else if (st === 'DISABLED') {
         modalTgPill.className = 'tg-badge tg-disabled';
         modalTgPill.innerText = '⚪ STRAŻNIK CISZY: WYŁĄCZONY';
       } else {
         modalTgPill.className = 'tg-badge tg-clear';
-        modalTgPill.innerText = `🛡️ CISZA SIECIOWA: ${mbps.toFixed(2)} Mbps (UKE OK)`;
+        modalTgPill.innerText = `🛡️ CISZA SIECIOWA: ${mbps.toFixed(2)} Mbps (OK)`;
       }
     } else {
       modalTgPill.className = 'tg-badge tg-clear';
-      modalTgPill.innerText = '🛡️ STRAŻNIK CISZY: AKTYWNY (UKE PRO)';
+      modalTgPill.innerText = '🛡️ STRAŻNIK CISZY: AKTYWNY';
     }
   }
 
@@ -1608,7 +1610,7 @@ async function fetchIncidents() {
     if (sidePersistent) {
       sidePersistent.innerText = String(persistentCount);
       if (sidePersistent.parentElement) {
-        sidePersistent.parentElement.title = `Awarie trwające powyżej ${threshMin} min (do reklamacji)`;
+        sidePersistent.parentElement.title = `Awarie trwające powyżej ${threshMin} min`;
       }
     }
     const sideTransient = document.getElementById('sideEvtTransient');
@@ -1661,7 +1663,7 @@ async function fetchIncidents() {
     const tabPers = document.getElementById('evtFilterPersistent');
     if (tabPers) {
       tabPers.innerText = `🔴 Trwałe (>${threshMin} min)`;
-      tabPers.title = `Awarie trwające ponad ${threshMin} min — podstawa do reklamacji`;
+      tabPers.title = `Awarie trwające ponad ${threshMin} min`;
     }
     const tabTrans = document.getElementById('evtFilterTransient');
     if (tabTrans) tabTrans.innerText = `⚡ Chwilowe (<${threshMin} min)`;
@@ -1708,7 +1710,7 @@ function filterAndRenderEventsTable() {
 
     let classBadge = '';
     if (isSla) {
-      classBadge = '<span class="inc-card-badge badge-sla">📉 SLA SPADEK</span>';
+      classBadge = '<span class="inc-card-badge badge-sla">📉 SPADEK PRĘDKOŚCI</span>';
     } else if (isPersistent) {
       classBadge = `<span class="inc-card-badge badge-persistent">🔴 TRWAŁA (&gt;${threshMin}m)</span>`;
     } else {
@@ -1772,7 +1774,7 @@ function filterAndRenderEventsTable() {
   }).join('');
 }
 
-// 8. Settings & SLA Fetch & Live Calculator
+// 8. Settings & Baseline Speed Fetch & Live Calculator
 async function fetchSettings() {
   try {
     const res = await fetch('/api/settings');
@@ -1783,7 +1785,7 @@ async function fetchSettings() {
     const nomDown = cachedSettings.nominal_download_mbps || 300;
     const nomUp = cachedSettings.nominal_upload_mbps || 50;
 
-    document.getElementById('kpiSpeedDetail').innerText = `Umowa: ${nomDown} / ${nomUp} Mbps`;
+    document.getElementById('kpiSpeedDetail').innerText = `Baza: ${nomDown} / ${nomUp} Mbps`;
     document.getElementById('testModeBadge').innerText = (s.test_mode === 'selected' ? 'TYLKO WYBRANE' : 'WSZYSTKIE CELE');
 
     // Update Modal Speed elements
@@ -1805,7 +1807,7 @@ async function fetchSettings() {
 
       const pct = (st.download_mbps / nomDown) * 100.0;
       const badge = document.getElementById('slaRealizationBadge');
-      badge.innerText = `REALIZACJA: ${pct.toFixed(1)}% KONTRAKTU`;
+      badge.innerText = `OSIĄGNIĘTO: ${pct.toFixed(1)}% BAZY`;
       if (pct >= 85) {
         badge.style.background = 'rgba(16, 185, 129, 0.15)';
         badge.style.color = '#10b981';
@@ -1827,7 +1829,7 @@ async function fetchSettings() {
     const tabPers = document.getElementById('evtFilterPersistent');
     if (tabPers) {
       tabPers.innerText = `🔴 Trwałe (>${threshMin} min)`;
-      tabPers.title = `Awarie trwające ponad ${threshMin} min — podstawa do reklamacji`;
+      tabPers.title = `Awarie trwające ponad ${threshMin} min`;
     }
     const tabTrans = document.getElementById('evtFilterTransient');
     if (tabTrans) tabTrans.innerText = `⚡ Chwilowe (<${threshMin} min)`;
@@ -1927,7 +1929,7 @@ async function testTrafficGuardLive() {
     const res = await fetch('/api/traffic-guard/check');
     const data = await res.json();
     if (data.status === 'CLEAR') {
-      resultEl.innerHTML = `<span class="tg-badge tg-clear">🛡️ CISZA: ${data.traffic_mbps.toFixed(2)} Mbps (próg: ${data.threshold_mbps.toFixed(1)} Mbps) - Gotowy do testu UKE</span>`;
+      resultEl.innerHTML = `<span class="tg-badge tg-clear">🛡️ CISZA: ${data.traffic_mbps.toFixed(2)} Mbps (próg: ${data.threshold_mbps.toFixed(1)} Mbps) - Gotowy do pomiaru</span>`;
     } else if (data.status === 'BUSY') {
       resultEl.innerHTML = `<span class="tg-badge tg-busy">⚠️ RUCH W TLE: ${data.traffic_mbps.toFixed(2)} Mbps > ${data.threshold_mbps.toFixed(1)} Mbps (Wykryto aktywność LAN/hosta)</span>`;
     } else {
@@ -2005,7 +2007,7 @@ async function saveSettings(e) {
       await fetchIncidents();
       await fetchStatus();
       await fetchTargets();
-      alert('Ustawienia i progi SLA zapisane pomyślnie.');
+      alert('Ustawienia i progi monitoringu zapisane pomyślnie.');
     } else {
       alert('Błąd zapisywania ustawień');
     }
@@ -2902,3 +2904,135 @@ function exportHistoryPDF() {
   window.location.href = '/api/export/pdf/history';
 }
 
+
+// Check GitHub for newer NetProbe releases
+async function checkAppUpdate() {
+  try {
+    const res = await fetch('/api/version/check');
+    if (!res.ok) return;
+    const data = await res.json();
+    if (!data || !data.update_available || !data.latest_version) return;
+
+    const latest = data.latest_version;
+    const current = data.current_version || '';
+    const releaseUrl = data.release_url || 'https://github.com/avn3r90/netprobe/releases';
+
+    const badge = document.getElementById('updateAvailableBadge');
+    if (badge) {
+      badge.textContent = `🆕 v${latest}`;
+      badge.href = releaseUrl;
+      badge.title = `Dostępna nowa wersja v${latest} (obecna: v${current}) — kliknij, aby otworzyć GitHub`;
+      badge.classList.remove('hidden');
+    }
+
+    const dismissKey = `netprobe_update_dismissed_${latest}`;
+    if (sessionStorage.getItem(dismissKey) === '1') return;
+
+    const popup = document.getElementById('updatePopup');
+    const verEl = document.getElementById('updatePopupVersion');
+    const detailEl = document.getElementById('updatePopupDetail');
+    const linkEl = document.getElementById('updatePopupLink');
+    const closeBtn = document.getElementById('updatePopupClose');
+
+    if (verEl) verEl.textContent = `v${latest}`;
+    if (detailEl) detailEl.textContent = `Obecna: v${current}`;
+    if (linkEl) linkEl.href = releaseUrl;
+    if (closeBtn && popup) {
+      closeBtn.addEventListener('click', () => {
+        popup.classList.add('hidden');
+        try { sessionStorage.setItem(dismissKey, '1'); } catch (_) {}
+      }, { once: true });
+    }
+    if (popup) popup.classList.remove('hidden');
+  } catch (err) {
+    console.warn('Version check skipped:', err);
+  }
+}
+
+// Theme Switcher (Dark / Light / High Contrast)
+const THEME_ORDER = ['dark', 'light', 'high-contrast'];
+
+function initTheme() {
+  let saved = 'dark';
+  try {
+    const raw = localStorage.getItem('netprobe_theme');
+    if (THEME_ORDER.includes(raw)) saved = raw;
+  } catch (_) {}
+  applyTheme(saved, false);
+
+  const btn = document.getElementById('themeToggleBtn');
+  if (btn) {
+    btn.addEventListener('click', () => {
+      const current = document.documentElement.getAttribute('data-theme') || 'dark';
+      const idx = THEME_ORDER.indexOf(current);
+      const next = THEME_ORDER[(idx + 1) % THEME_ORDER.length];
+      applyTheme(next, true);
+    });
+  }
+}
+
+function applyTheme(theme, persist) {
+  const mode = THEME_ORDER.includes(theme) ? theme : 'dark';
+  document.documentElement.setAttribute('data-theme', mode);
+  if (document.body) {
+    document.body.classList.toggle('light-theme', mode === 'light');
+    document.body.classList.toggle('high-contrast-theme', mode === 'high-contrast');
+  }
+  const btn = document.getElementById('themeToggleBtn');
+  if (btn) {
+    if (mode === 'dark') {
+      btn.textContent = '☀️ JASNY';
+      btn.title = 'Motyw: Ciemny — kliknij, aby włączyć Jasny';
+    } else if (mode === 'light') {
+      btn.textContent = '◐ KONTRAST';
+      btn.title = 'Motyw: Jasny — kliknij, aby włączyć Wysoki kontrast';
+    } else {
+      btn.textContent = '🌙 CIEMNY';
+      btn.title = 'Motyw: Wysoki kontrast — kliknij, aby włączyć Ciemny';
+    }
+  }
+  if (persist) {
+    try { localStorage.setItem('netprobe_theme', mode); } catch (_) {}
+  }
+  updateChartsTheme(mode);
+}
+
+function updateChartsTheme(mode) {
+  const isLight = mode === 'light';
+  const isHC = mode === 'high-contrast';
+  const gridColorX = isHC ? 'rgba(255, 255, 255, 0.28)' : (isLight ? 'rgba(15, 23, 42, 0.06)' : 'rgba(255, 255, 255, 0.03)');
+  const gridColorY = isHC ? 'rgba(255, 255, 255, 0.35)' : (isLight ? 'rgba(15, 23, 42, 0.08)' : 'rgba(255, 255, 255, 0.04)');
+  const tickColor = isHC ? '#ffffff' : (isLight ? '#475569' : '#808a9d');
+  const legendColor = isHC ? '#ffffff' : (isLight ? '#1e293b' : '#e2e8f0');
+
+  if (typeof chartOptionsBase !== 'undefined' && chartOptionsBase.scales) {
+    if (chartOptionsBase.scales.x) {
+      chartOptionsBase.scales.x.grid.color = gridColorX;
+      chartOptionsBase.scales.x.ticks.color = tickColor;
+    }
+    if (chartOptionsBase.scales.y) {
+      chartOptionsBase.scales.y.grid.color = gridColorY;
+      chartOptionsBase.scales.y.ticks.color = tickColor;
+    }
+  }
+
+  if (typeof Chart !== 'undefined' && Chart.instances) {
+    Object.values(Chart.instances).forEach(ch => {
+      if (!ch || !ch.options) return;
+      if (ch.options.scales) {
+        if (ch.options.scales.x) {
+          if (ch.options.scales.x.grid) ch.options.scales.x.grid.color = gridColorX;
+          if (ch.options.scales.x.ticks) ch.options.scales.x.ticks.color = tickColor;
+        }
+        if (ch.options.scales.y) {
+          if (ch.options.scales.y.grid) ch.options.scales.y.grid.color = gridColorY;
+          if (ch.options.scales.y.ticks) ch.options.scales.y.ticks.color = tickColor;
+        }
+      }
+      if (ch.options.plugins && ch.options.plugins.legend && ch.options.plugins.legend.labels) {
+        ch.options.plugins.legend.labels.color = legendColor;
+      }
+      ch.update('none');
+    });
+  }
+}
