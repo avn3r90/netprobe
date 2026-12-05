@@ -562,16 +562,16 @@ async function fetchProtocolHealth() {
     if (mtuBadge && pmtudRes) {
       if (pmtudRes.status === 'PENDING') {
         mtuBadge.innerText = 'Oczekiwanie...';
-        mtuBadge.style.color = '#64748b';
+        mtuBadge.style.color = 'var(--text-muted)';
       } else if (pmtudRes.detected_mtu >= 1500) {
         mtuBadge.innerText = `${pmtudRes.detected_mtu} B (OK)`;
-        mtuBadge.style.color = '#10b981';
+        mtuBadge.style.color = 'var(--accent-emerald)';
       } else if (pmtudRes.detected_mtu > 0) {
         mtuBadge.innerText = `${pmtudRes.detected_mtu} B (${pmtudRes.status})`;
-        mtuBadge.style.color = '#f59e0b';
+        mtuBadge.style.color = 'var(--accent-amber)';
       } else {
         mtuBadge.innerText = pmtudRes.status || 'BLACKHOLE';
-        mtuBadge.style.color = '#ef4444';
+        mtuBadge.style.color = 'var(--accent-crimson)';
       }
       if (pmtudRes.diagnosis) mtuBadge.title = pmtudRes.diagnosis;
     }
@@ -580,19 +580,19 @@ async function fetchProtocolHealth() {
     if (dsBadge && dsRes) {
       if (dsRes.status === 'PENDING') {
         dsBadge.innerText = 'Oczekiwanie...';
-        dsBadge.style.color = '#64748b';
+        dsBadge.style.color = 'var(--text-muted)';
       } else if (dsRes.verdict === 'DUAL_STACK_OK') {
         dsBadge.innerText = 'IPv4 + IPv6 OK';
-        dsBadge.style.color = '#10b981';
+        dsBadge.style.color = 'var(--accent-emerald)';
       } else if (dsRes.verdict === 'IPV4_ONLY_HOST') {
         dsBadge.innerText = 'IPv4 OK (brak IPv6 na hoście)';
-        dsBadge.style.color = '#38bdf8';
+        dsBadge.style.color = 'var(--accent-cyan)';
       } else if (dsRes.verdict === 'IPV6_HANGING') {
         dsBadge.innerText = '⚠️ IPv6 WISI (Blackhole)';
-        dsBadge.style.color = '#ef4444';
+        dsBadge.style.color = 'var(--accent-crimson)';
       } else {
         dsBadge.innerText = dsRes.verdict || '--';
-        dsBadge.style.color = '#f59e0b';
+        dsBadge.style.color = 'var(--accent-amber)';
       }
       if (dsRes.diagnosis) dsBadge.title = dsRes.diagnosis;
     }
@@ -601,16 +601,16 @@ async function fetchProtocolHealth() {
     if (dnsBadge && dnsSecRes) {
       if (dnsSecRes.verdict === 'PENDING') {
         dnsBadge.innerText = 'Oczekiwanie...';
-        dnsBadge.style.color = '#64748b';
+        dnsBadge.style.color = 'var(--text-muted)';
       } else if (dnsSecRes.hijack_detected) {
         dnsBadge.innerText = `🚨 ${dnsSecRes.verdict}`;
-        dnsBadge.style.color = '#ef4444';
+        dnsBadge.style.color = 'var(--accent-crimson)';
       } else if (dnsSecRes.dnssec_supported) {
         dnsBadge.innerText = 'DNSSEC OK (Czysty)';
-        dnsBadge.style.color = '#10b981';
+        dnsBadge.style.color = 'var(--accent-emerald)';
       } else {
         dnsBadge.innerText = 'Brak AD (Brak hijacking)';
-        dnsBadge.style.color = '#f59e0b';
+        dnsBadge.style.color = 'var(--accent-amber)';
       }
       if (dnsSecRes.diagnosis) dnsBadge.title = dnsSecRes.diagnosis;
     }
@@ -619,12 +619,12 @@ async function fetchProtocolHealth() {
     if (udpBadge && udpRes) {
       if (udpRes.status === 'PENDING') {
         udpBadge.innerText = 'Kliknij test';
-        udpBadge.style.color = '#94a3b8';
+        udpBadge.style.color = 'var(--text-muted)';
       } else {
         const lossStr = (udpRes.packet_loss_percent || 0).toFixed(1);
         const jitStr = (udpRes.jitter_ms || 0).toFixed(2);
         udpBadge.innerText = `±${jitStr} ms (${lossStr}% strat)`;
-        udpBadge.style.color = udpRes.packet_loss_percent > 2 ? '#ef4444' : '#10b981';
+        udpBadge.style.color = udpRes.packet_loss_percent > 2 ? 'var(--accent-crimson)' : 'var(--accent-emerald)';
         udpBadge.title = `Wysłano: ${udpRes.packets_sent}, Odebrano: ${udpRes.packets_received}, OOO: ${udpRes.out_of_order_count}, Burst: ${udpRes.max_burst_loss}`;
       }
     }

@@ -4058,3 +4058,78 @@ html, body {
 :root[data-theme="high-contrast-light"] .modal-overlay {
   background: rgba(0, 0, 0, 0.55);
 }
+
+/* Protocol Health Strip & Pills across all themes */
+:root[data-theme="light"] .protocol-health-strip {
+  background: #f8fafc !important;
+  border: 1px solid #cbd5e1 !important;
+}
+:root[data-theme="light"] .proto-pill {
+  background: #ffffff !important;
+  border: 1px solid #cbd5e1 !important;
+  color: #0f172a;
+}
+:root[data-theme="light"] .proto-pill:hover {
+  background: #eff6ff !important;
+  border-color: #2563eb !important;
+}
+:root[data-theme="light"] .proto-pill-label {
+  color: #475569 !important;
+  font-weight: 600;
+}
+:root[data-theme="light"] .proto-metrics-link {
+  color: #0369a1 !important;
+  background: #ffffff !important;
+  border: 1px solid #93c5fd !important;
+  opacity: 1;
+}
+:root[data-theme="light"] .proto-metrics-link:hover {
+  background: #eff6ff !important;
+  border-color: #2563eb !important;
+}
+
+:root[data-theme="high-contrast"] .protocol-health-strip,
+:root[data-theme="high-contrast"] .proto-pill,
+:root[data-theme="high-contrast"] .proto-metrics-link {
+  background: #000000 !important;
+  border: 2px solid #ffffff !important;
+  color: #ffffff !important;
+  opacity: 1;
+}
+:root[data-theme="high-contrast"] .proto-pill-label {
+  color: #e2e8f0 !important;
+  font-weight: 700;
+}
+:root[data-theme="high-contrast"] .proto-pill:hover,
+:root[data-theme="high-contrast"] .proto-metrics-link:hover {
+  background: #fde047 !important;
+  border-color: #fde047 !important;
+  color: #000000 !important;
+}
+:root[data-theme="high-contrast"] .proto-pill:hover .proto-pill-label,
+:root[data-theme="high-contrast"] .proto-pill:hover strong {
+  color: #000000 !important;
+}
+
+:root[data-theme="high-contrast-light"] .protocol-health-strip,
+:root[data-theme="high-contrast-light"] .proto-pill,
+:root[data-theme="high-contrast-light"] .proto-metrics-link {
+  background: #ffffff !important;
+  border: 2px solid #000000 !important;
+  color: #000000 !important;
+  opacity: 1;
+}
+:root[data-theme="high-contrast-light"] .proto-pill-label {
+  color: #000000 !important;
+  font-weight: 700;
+}
+:root[data-theme="high-contrast-light"] .proto-pill:hover,
+:root[data-theme="high-contrast-light"] .proto-metrics-link:hover {
+  background: #000000 !important;
+  border-color: #000000 !important;
+  color: #ffffff !important;
+}
+:root[data-theme="high-contrast-light"] .proto-pill:hover .proto-pill-label,
+:root[data-theme="high-contrast-light"] .proto-pill:hover strong {
+  color: #ffffff !important;
+}
