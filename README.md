@@ -20,7 +20,7 @@ Wymagania: Linux (x86_64 lub ARM, np. Raspberry Pi / VPS / homelab) z zainstalow
 
 1. **Sklonuj repozytorium i przejdź do katalogu projektu:**
    ```bash
-   git clone http://git.ez/fi9o/netprobe.git
+   git clone https://github.com/avn3r90/netprobe.git
    cd netprobe
    ```
 2. **Skonfiguruj adres swojego routera w `docker-compose.yml`:**
@@ -88,7 +88,7 @@ Wymagania: Linux (x86_64 lub ARM, np. Raspberry Pi / VPS / homelab) z zainstalow
 Wymagany zainstalowany kompilator **Go** w systemie:
 
 ```bash
-git clone http://git.ez/fi9o/netprobe.git
+git clone https://github.com/avn3r90/netprobe.git
 cd netprobe
 sudo ./install.sh
 ```
