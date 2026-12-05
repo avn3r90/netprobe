@@ -2949,8 +2949,8 @@ async function checkAppUpdate() {
   }
 }
 
-// Theme Switcher (Dark / Light / High Contrast)
-const THEME_ORDER = ['dark', 'light', 'high-contrast'];
+// Theme Switcher (Dark / Light / High Contrast / High Contrast Light)
+const THEME_ORDER = ['dark', 'light', 'high-contrast', 'high-contrast-light'];
 
 function initTheme() {
   let saved = 'dark';
@@ -2977,6 +2977,7 @@ function applyTheme(theme, persist) {
   if (document.body) {
     document.body.classList.toggle('light-theme', mode === 'light');
     document.body.classList.toggle('high-contrast-theme', mode === 'high-contrast');
+    document.body.classList.toggle('high-contrast-light-theme', mode === 'high-contrast-light');
   }
   const btn = document.getElementById('themeToggleBtn');
   if (btn) {
@@ -2985,10 +2986,13 @@ function applyTheme(theme, persist) {
       btn.title = 'Motyw: Ciemny — kliknij, aby włączyć Jasny';
     } else if (mode === 'light') {
       btn.textContent = '◐ KONTRAST';
-      btn.title = 'Motyw: Jasny — kliknij, aby włączyć Wysoki kontrast';
+      btn.title = 'Motyw: Jasny — kliknij, aby włączyć Wysoki kontrast (ciemny)';
+    } else if (mode === 'high-contrast') {
+      btn.textContent = '◑ JASNY KONTRAST';
+      btn.title = 'Motyw: Wysoki kontrast (ciemny) — kliknij, aby włączyć Wysoki kontrast (jasny)';
     } else {
       btn.textContent = '🌙 CIEMNY';
-      btn.title = 'Motyw: Wysoki kontrast — kliknij, aby włączyć Ciemny';
+      btn.title = 'Motyw: Wysoki kontrast (jasny) — kliknij, aby włączyć Ciemny';
     }
   }
   if (persist) {
@@ -3000,10 +3004,11 @@ function applyTheme(theme, persist) {
 function updateChartsTheme(mode) {
   const isLight = mode === 'light';
   const isHC = mode === 'high-contrast';
-  const gridColorX = isHC ? 'rgba(255, 255, 255, 0.28)' : (isLight ? 'rgba(15, 23, 42, 0.06)' : 'rgba(255, 255, 255, 0.03)');
-  const gridColorY = isHC ? 'rgba(255, 255, 255, 0.35)' : (isLight ? 'rgba(15, 23, 42, 0.08)' : 'rgba(255, 255, 255, 0.04)');
-  const tickColor = isHC ? '#ffffff' : (isLight ? '#475569' : '#808a9d');
-  const legendColor = isHC ? '#ffffff' : (isLight ? '#1e293b' : '#e2e8f0');
+  const isHCL = mode === 'high-contrast-light';
+  const gridColorX = isHC ? 'rgba(255, 255, 255, 0.28)' : (isHCL ? 'rgba(0, 0, 0, 0.22)' : (isLight ? 'rgba(15, 23, 42, 0.06)' : 'rgba(255, 255, 255, 0.03)'));
+  const gridColorY = isHC ? 'rgba(255, 255, 255, 0.35)' : (isHCL ? 'rgba(0, 0, 0, 0.28)' : (isLight ? 'rgba(15, 23, 42, 0.08)' : 'rgba(255, 255, 255, 0.04)'));
+  const tickColor = isHC ? '#ffffff' : (isHCL ? '#000000' : (isLight ? '#475569' : '#808a9d'));
+  const legendColor = isHC ? '#ffffff' : (isHCL ? '#000000' : (isLight ? '#1e293b' : '#e2e8f0'));
 
   if (typeof chartOptionsBase !== 'undefined' && chartOptionsBase.scales) {
     if (chartOptionsBase.scales.x) {

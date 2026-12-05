@@ -1,12 +1,12 @@
-# NetProbe (`v0.11.1`)
+# NetProbe (`v0.11.2`)
 
 Samohostowana konsola telemetrii i diagnostyki sieciowej (NOC) w Go do ciągłego monitorowania opóźnień (ICMP Ping, SmokePing), stabilności (Jitter, Packet Loss, MOS), przepustowości (Ookla, Cloudflare, Fast.com), tras MTR oraz dostępności DNS/HTTP. Pełna historia zmian znajduje się w [`./CHANGELOG.md`](./CHANGELOG.md).
 
-## Ostatnie zmiany (`v0.11.1` – 2026-12-04)
+## Ostatnie zmiany (`v0.11.2` – 2026-12-05)
 
-- **Powiadomienie o nowej wersji z GitHub:** endpoint `GET /api/version/check` z 1-godzinnym cache, plakietka w nagłówku oraz jednorazowy popup po wejściu do panelu sprawdzający najnowsze wydanie `avn3r90/netprobe`.
-- **Motywy interfejsu (Ciemny / Jasny / Wysoki kontrast):** przełącznik w nagłówku (`☀️ JASNY` / `◐ KONTRAST` / `🌙 CIEMNY`) z zapisem wyboru w `localStorage` i automatyczną adaptacją kolorów wykresów `Chart.js`.
-- **Czysty monitoring techniczny:** usunięto odniesienia do SLA, UKE, umów i reklamacji z interfejsu, logów, alertów oraz raportów PDF.
+- **Jasny motyw wysokiego kontrastu (`high-contrast-light`):** czyste białe tło (`#ffffff`), czarny tekst (`#000000`), wyraźne obramowania `2px`, niebieskie ramki fokusu (`#1d4ed8`) oraz wysokokontrastowe wykresy `Chart.js`.
+- **4 tryby motywu w nagłówku:** cykliczne przełączanie `Ciemny` → `Jasny` → `Wysoki kontrast (ciemny)` → `Wysoki kontrast (jasny)` z zapisem wyboru w `localStorage`.
+- **Dokumentacja:** aktualizacja linków repozytorium na GitHub (`https://github.com/avn3r90/netprobe.git`).
 
 ## Podgląd interfejsu
 

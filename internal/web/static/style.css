@@ -3920,3 +3920,141 @@ html, body {
 :root[data-theme="high-contrast"] .modal-overlay {
   background: rgba(0, 0, 0, 0.85);
 }
+
+/* ===================================================================
+ * High Contrast Light Theme (WCAG AAA Daylight Accessibility Mode)
+ * =================================================================== */
+:root[data-theme="high-contrast-light"] {
+  --bg-deep: #ffffff;
+  --bg-panel: #ffffff;
+  --bg-panel-hover: #f3f4f6;
+  --bg-node: #ffffff;
+  --border-subtle: #000000;
+  --border-focus: #1d4ed8;
+
+  --text-pure: #000000;
+  --text-main: #000000;
+  --text-muted: #111827;
+  --text-dim: #1f2937;
+
+  --accent-cyan: #0e7490;
+  --accent-blue: #1d4ed8;
+  --accent-emerald: #15803d;
+  --accent-amber: #b45309;
+  --accent-crimson: #b91c1c;
+  --accent-violet: #6d28d9;
+}
+
+:root[data-theme="high-contrast-light"] body.noc-theme {
+  background-color: #ffffff;
+  color: #000000;
+}
+
+:root[data-theme="high-contrast-light"] .grid-backdrop {
+  display: none;
+}
+
+:root[data-theme="high-contrast-light"] .top-header,
+:root[data-theme="high-contrast-light"] .topology-stage,
+:root[data-theme="high-contrast-light"] .noc-panel,
+:root[data-theme="high-contrast-light"] .kpi-card,
+:root[data-theme="high-contrast-light"] .modal-box,
+:root[data-theme="high-contrast-light"] .ops-card,
+:root[data-theme="high-contrast-light"] .ping-stat-card,
+:root[data-theme="high-contrast-light"] .diag-card,
+:root[data-theme="high-contrast-light"] .inc-card,
+:root[data-theme="high-contrast-light"] .knowledge-card,
+:root[data-theme="high-contrast-light"] .tg-test-box,
+:root[data-theme="high-contrast-light"] .sampling-pill,
+:root[data-theme="high-contrast-light"] .global-status-tag,
+:root[data-theme="high-contrast-light"] .geo-readout,
+:root[data-theme="high-contrast-light"] .hop-node,
+:root[data-theme="high-contrast-light"] .sla-comparison-card,
+:root[data-theme="high-contrast-light"] .diag-banner,
+:root[data-theme="high-contrast-light"] .evt-stat-box,
+:root[data-theme="high-contrast-light"] .side-evt-chip,
+:root[data-theme="high-contrast-light"] .update-popup {
+  background: #ffffff !important;
+  border: 2px solid #000000 !important;
+  color: #000000 !important;
+  box-shadow: none !important;
+  backdrop-filter: none !important;
+}
+
+:root[data-theme="high-contrast-light"] .modal-header,
+:root[data-theme="high-contrast-light"] .panel-header,
+:root[data-theme="high-contrast-light"] .ops-table th,
+:root[data-theme="high-contrast-light"] .ops-table td {
+  background: #ffffff !important;
+  border-color: #000000 !important;
+  color: #000000 !important;
+}
+
+:root[data-theme="high-contrast-light"] .ops-table tbody tr:hover {
+  background: #e5e7eb !important;
+}
+
+:root[data-theme="high-contrast-light"] .ops-input,
+:root[data-theme="high-contrast-light"] select.ops-input,
+:root[data-theme="high-contrast-light"] #quickSpeedtestEngineSelect {
+  background: #ffffff !important;
+  border: 2px solid #000000 !important;
+  color: #000000 !important;
+}
+
+:root[data-theme="high-contrast-light"] .action-btn,
+:root[data-theme="high-contrast-light"] .pill-btn,
+:root[data-theme="high-contrast-light"] .noc-btn-tiny,
+:root[data-theme="high-contrast-light"] .inc-tab-btn,
+:root[data-theme="high-contrast-light"] .btn-theme-toggle {
+  background: #ffffff !important;
+  border: 2px solid #000000 !important;
+  color: #000000 !important;
+}
+
+:root[data-theme="high-contrast-light"] .action-btn:hover,
+:root[data-theme="high-contrast-light"] .pill-btn:hover,
+:root[data-theme="high-contrast-light"] .btn-theme-toggle:hover {
+  background: #000000 !important;
+  border-color: #000000 !important;
+  color: #ffffff !important;
+}
+
+:root[data-theme="high-contrast-light"] .pill-btn.active,
+:root[data-theme="high-contrast-light"] .inc-tab-btn.active {
+  background: #000000 !important;
+  border-color: #000000 !important;
+  color: #ffffff !important;
+}
+
+:root[data-theme="high-contrast-light"] .action-btn:focus-visible,
+:root[data-theme="high-contrast-light"] .pill-btn:focus-visible,
+:root[data-theme="high-contrast-light"] .ops-input:focus-visible,
+:root[data-theme="high-contrast-light"] select:focus-visible,
+:root[data-theme="high-contrast-light"] a:focus-visible,
+:root[data-theme="high-contrast-light"] button:focus-visible {
+  outline: 3px solid #1d4ed8 !important;
+  outline-offset: 2px;
+}
+
+:root[data-theme="high-contrast-light"] .brand-name,
+:root[data-theme="high-contrast-light"] .kpi-value,
+:root[data-theme="high-contrast-light"] .readout-val,
+:root[data-theme="high-contrast-light"] .panel-title,
+:root[data-theme="high-contrast-light"] .modal-header h3,
+:root[data-theme="high-contrast-light"] .update-popup-title,
+:root[data-theme="high-contrast-light"] .update-popup-sub {
+  color: #000000 !important;
+}
+
+:root[data-theme="high-contrast-light"] .sys-ver,
+:root[data-theme="high-contrast-light"] .update-badge,
+:root[data-theme="high-contrast-light"] .update-popup-btn {
+  background: #000000 !important;
+  color: #ffffff !important;
+  border: 2px solid #000000 !important;
+}
+
+:root[data-theme="high-contrast-light"] .modal-overlay {
+  background: rgba(0, 0, 0, 0.55);
+}
