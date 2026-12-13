@@ -3,6 +3,14 @@
 Wszystkie istotne zmiany w projekcie NetProbe są dokumentowane w tym pliku.
 Format bazuje na [Keep a Changelog](https://keepachangelog.com/pl/1.0.0/), a wersjonowanie na [Semantic Versioning](https://semver.org/).
 
+## [0.11.5] - 2026-12-13
+
+### Dodano
+- **Więcej niezależnych celów na wykresie Multi-Ping:** dodano `1.1.1.1` (Cloudflare) do domyślnych celów oraz wydzielono osobne serie i legendę dla `1.1.1.1` (Cloudflare) i `9.9.9.9` (Quad9) obok `Router`, `ISP`, `8.8.8.8` i `Własne cele`.
+
+### Naprawiono
+- **Dopasowanie kafelka `PRZEPUSTOWOŚĆ` (`#ribbonSpeedCell`):** zwiększono elastyczną szerokość kafelka i dopasowano rozmiar fontu `#kpiSpeed`, aby wartości takie jak `↓573 / ↑538 Mbps` mieściły się bez przycinania.
+
 ## [0.11.4] - 2026-12-13
 
 ### Dodano

@@ -1,11 +1,11 @@
-# NetProbe (`v0.11.4`)
+# NetProbe (`v0.11.5`)
 
 Samohostowana konsola telemetrii i diagnostyki sieciowej (NOC) w Go do ciągłego monitorowania opóźnień (ICMP Ping, SmokePing), stabilności (Jitter, Packet Loss, MOS), przepustowości (Ookla, Cloudflare, Fast.com), tras MTR oraz dostępności DNS/HTTP. Pełna historia zmian znajduje się w [`./CHANGELOG.md`](./CHANGELOG.md).
 
-## Ostatnie zmiany (`v0.11.4` – 2026-12-13)
+## Ostatnie zmiany (`v0.11.5` – 2026-12-13)
 
-- **Idle Memory Reclaimer & Soft Trim (`Watchdog`):** automatyczne zwalnianie nieużywanych stron sterty Go (`runtime.GC()` + `debug.FreeOSMemory()`) oraz cache SQLite (`PRAGMA shrink_memory;`) co min. 2 minuty, gdy zużycie RAM przekracza 45% lub w stanie *idle* zalega `>32 MB` niezwolnionej sterty (`HeapIdle - HeapReleased`) — bez przerywania testów w tle.
-- **Dostrojone limity GC w Dockerze:** domyślny `GOMEMLIMIT` obniżony z `800MiB` do `512MiB` oraz `GOGC=50` w [docker-compose.yml](./docker-compose.yml).
+- **Więcej niezależnych celów na wykresie Multi-Ping:** dodano `1.1.1.1` (Cloudflare) do domyślnych celów pingu oraz osobne linie i legendę dla `1.1.1.1` (Cloudflare) i `9.9.9.9` (Quad9) obok `Router`, `ISP`, `8.8.8.8` i `Własne cele`.
+- **Dopasowanie kafelka `PRZEPUSTOWOŚĆ`:** zwiększono szerokość `#ribbonSpeedCell` i dopasowano rozmiar fontu `#kpiSpeed`, aby wartości np. `↓573 / ↑538 Mbps` mieściły się z marginesem.
 
 ## Podgląd interfejsu
 
