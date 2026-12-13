@@ -447,7 +447,9 @@ function initCharts() {
       datasets: [
         { label: 'Router domowy', data: [], borderColor: '#10b981', backgroundColor: 'rgba(16, 185, 129, 0.05)', tension: 0.15, pointRadius: 0, pointHitRadius: 6, borderWidth: 2, spanGaps: true },
         { label: 'Najbliższy węzeł', data: [], borderColor: '#38bdf8', backgroundColor: 'rgba(56, 189, 248, 0.05)', tension: 0.15, pointRadius: 0, pointHitRadius: 6, borderWidth: 2, spanGaps: true },
-        { label: 'Internet (8.8.8.8)', data: [], borderColor: '#a855f7', backgroundColor: 'rgba(168, 85, 247, 0.05)', tension: 0.15, pointRadius: 0, pointHitRadius: 6, borderWidth: 2, spanGaps: true },
+        { label: 'Google (8.8.8.8)', data: [], borderColor: '#a855f7', backgroundColor: 'rgba(168, 85, 247, 0.05)', tension: 0.15, pointRadius: 0, pointHitRadius: 6, borderWidth: 2, spanGaps: true },
+        { label: 'Cloudflare (1.1.1.1)', data: [], borderColor: '#ec4899', backgroundColor: 'rgba(236, 72, 153, 0.05)', tension: 0.15, pointRadius: 0, pointHitRadius: 6, borderWidth: 2, spanGaps: true },
+        { label: 'Quad9 (9.9.9.9)', data: [], borderColor: '#2dd4bf', backgroundColor: 'rgba(45, 212, 191, 0.05)', tension: 0.15, pointRadius: 0, pointHitRadius: 6, borderWidth: 2, spanGaps: true },
         { label: 'Własne cele', data: [], borderColor: '#f59e0b', backgroundColor: 'rgba(245, 158, 11, 0.05)', tension: 0.15, pointRadius: 0, pointHitRadius: 6, borderWidth: 1.5, borderDash: [3, 3], spanGaps: true }
       ]
     },
@@ -1052,47 +1054,58 @@ async function fetchSeries() {
   }
 }
 
-function renderPingChart() {
-  if (!pingChart || !cachedSeriesPoints || cachedSeriesPoints.length === 0) return;
-  const points = cachedSeriesPoints;
-
-  // Main dashboard chart: dedicated Multi-Ping comparison across all targets
+function buildMultiPingSeries(points, pointRadiusOverride) {
   const timeMap = new Map();
   points.forEach(p => {
     const t = formatTime(p.time);
     if (!timeMap.has(t)) {
-      timeMap.set(t, { router: null, nearest: null, dns: null, custom: null });
+      timeMap.set(t, { router: null, nearest: null, google: null, cf: null, quad9: null, custom: null });
     }
     const entry = timeMap.get(t);
     if (p.target_type === 'router') entry.router = p.avg_rtt;
     else if (p.target_type === 'nearest') entry.nearest = p.avg_rtt;
     else if (p.target_type === 'custom') entry.custom = p.avg_rtt;
-    else if (p.target === '8.8.8.8') entry.dns = p.avg_rtt;
-    else if (p.target_type === 'dns' && entry.dns === null) entry.dns = p.avg_rtt;
+    else if (p.target === '8.8.8.8') entry.google = p.avg_rtt;
+    else if (p.target === '1.1.1.1') entry.cf = p.avg_rtt;
+    else if (p.target === '9.9.9.9') entry.quad9 = p.avg_rtt;
+    else if (p.target_type === 'dns' && entry.google === null) entry.google = p.avg_rtt;
   });
 
   const labels = Array.from(timeMap.keys());
   const routerData = [];
   const nearestData = [];
-  const dnsData = [];
+  const googleData = [];
+  const cfData = [];
+  const quad9Data = [];
   const customData = [];
 
   labels.forEach(t => {
     const e = timeMap.get(t);
     routerData.push(e.router);
     nearestData.push(e.nearest);
-    dnsData.push(e.dns);
+    googleData.push(e.google);
+    cfData.push(e.cf);
+    quad9Data.push(e.quad9);
     customData.push(e.custom);
   });
 
-  const dynPointRadius = labels.length <= 3 ? 3 : 0;
-  pingChart.data.labels = labels;
-  pingChart.data.datasets = [
-    { label: 'Router domowy', data: routerData, borderColor: '#10b981', backgroundColor: 'rgba(16, 185, 129, 0.05)', tension: 0.15, pointRadius: dynPointRadius, pointHitRadius: 6, borderWidth: 2, spanGaps: true, fill: false },
-    { label: 'Najbliższy węzeł', data: nearestData, borderColor: '#38bdf8', backgroundColor: 'rgba(56, 189, 248, 0.05)', tension: 0.15, pointRadius: dynPointRadius, pointHitRadius: 6, borderWidth: 2, spanGaps: true, fill: false },
-    { label: 'Internet (8.8.8.8)', data: dnsData, borderColor: '#a855f7', backgroundColor: 'rgba(168, 85, 247, 0.05)', tension: 0.15, pointRadius: dynPointRadius, pointHitRadius: 6, borderWidth: 2, spanGaps: true, fill: false },
-    { label: 'Własne cele', data: customData, borderColor: '#f59e0b', backgroundColor: 'rgba(245, 158, 11, 0.05)', tension: 0.15, pointRadius: dynPointRadius, pointHitRadius: 6, borderWidth: 1.5, borderDash: [3, 3], spanGaps: true, fill: false }
+  const r = pointRadiusOverride !== undefined ? pointRadiusOverride : (labels.length <= 3 ? 3 : 0);
+  const datasets = [
+    { label: 'Router domowy', data: routerData, borderColor: '#10b981', backgroundColor: 'rgba(16, 185, 129, 0.05)', tension: 0.15, pointRadius: r, pointHitRadius: 6, borderWidth: 2, spanGaps: true, fill: false },
+    { label: 'Najbliższy węzeł', data: nearestData, borderColor: '#38bdf8', backgroundColor: 'rgba(56, 189, 248, 0.05)', tension: 0.15, pointRadius: r, pointHitRadius: 6, borderWidth: 2, spanGaps: true, fill: false },
+    { label: 'Google (8.8.8.8)', data: googleData, borderColor: '#a855f7', backgroundColor: 'rgba(168, 85, 247, 0.05)', tension: 0.15, pointRadius: r, pointHitRadius: 6, borderWidth: 2, spanGaps: true, fill: false },
+    { label: 'Cloudflare (1.1.1.1)', data: cfData, borderColor: '#ec4899', backgroundColor: 'rgba(236, 72, 153, 0.05)', tension: 0.15, pointRadius: r, pointHitRadius: 6, borderWidth: 2, spanGaps: true, fill: false },
+    { label: 'Quad9 (9.9.9.9)', data: quad9Data, borderColor: '#2dd4bf', backgroundColor: 'rgba(45, 212, 191, 0.05)', tension: 0.15, pointRadius: r, pointHitRadius: 6, borderWidth: 2, spanGaps: true, fill: false },
+    { label: 'Własne cele', data: customData, borderColor: '#f59e0b', backgroundColor: 'rgba(245, 158, 11, 0.05)', tension: 0.15, pointRadius: r, pointHitRadius: 6, borderWidth: 1.5, borderDash: [3, 3], spanGaps: true, fill: false }
   ];
+  return { labels, datasets };
+}
+
+function renderPingChart() {
+  if (!pingChart || !cachedSeriesPoints || cachedSeriesPoints.length === 0) return;
+  const built = buildMultiPingSeries(cachedSeriesPoints);
+  pingChart.data.labels = built.labels;
+  pingChart.data.datasets = built.datasets;
   pingChart.update();
 }
 
@@ -2092,41 +2105,11 @@ function updateModalPingView() {
   const allValues = [];
 
   if (activeModalFilter === 'all') {
-    // Multi-Ping comparison across all 4 target groups
-    const timeMap = new Map();
-    points.forEach(p => {
-      const t = formatTime(p.time);
-      if (!timeMap.has(t)) {
-        timeMap.set(t, { router: null, nearest: null, dns: null, custom: null });
-      }
-      const e = timeMap.get(t);
-      if (p.target_type === 'router') e.router = p.avg_rtt;
-      else if (p.target_type === 'nearest') e.nearest = p.avg_rtt;
-      else if (p.target_type === 'custom') e.custom = p.avg_rtt;
-      else if (p.target === '8.8.8.8') e.dns = p.avg_rtt;
-      else if (p.target_type === 'dns' && e.dns === null) e.dns = p.avg_rtt;
-
-      if (p.avg_rtt > 0) allValues.push(p.avg_rtt);
-    });
-
-    const labels = Array.from(timeMap.keys());
-    const rData = [], nData = [], dData = [], cData = [];
-    labels.forEach(t => {
-      const e = timeMap.get(t);
-      rData.push(e.router);
-      nData.push(e.nearest);
-      dData.push(e.dns);
-      cData.push(e.custom);
-    });
-
-    const dynR = labels.length <= 3 ? 3 : 1;
-    modalPingChart.data.labels = labels;
-    modalPingChart.data.datasets = [
-      { label: 'Router domowy', data: rData, borderColor: '#10b981', backgroundColor: 'rgba(16, 185, 129, 0.05)', tension: 0.15, pointRadius: dynR, borderWidth: 2, spanGaps: true, fill: false },
-      { label: 'Najbliższy węzeł', data: nData, borderColor: '#38bdf8', backgroundColor: 'rgba(56, 189, 248, 0.05)', tension: 0.15, pointRadius: dynR, borderWidth: 2, spanGaps: true, fill: false },
-      { label: 'Internet (8.8.8.8)', data: dData, borderColor: '#a855f7', backgroundColor: 'rgba(168, 85, 247, 0.05)', tension: 0.15, pointRadius: dynR, borderWidth: 2, spanGaps: true, fill: false },
-      { label: 'Własne cele', data: cData, borderColor: '#f59e0b', backgroundColor: 'rgba(245, 158, 11, 0.05)', tension: 0.15, pointRadius: dynR, borderWidth: 2, spanGaps: true, fill: false }
-    ];
+    // Multi-Ping comparison across all target groups (including 1.1.1.1 & 9.9.9.9)
+    points.forEach(p => { if (p.avg_rtt > 0) allValues.push(p.avg_rtt); });
+    const built = buildMultiPingSeries(points, points.length <= 18 ? 3 : 1);
+    modalPingChart.data.labels = built.labels;
+    modalPingChart.data.datasets = built.datasets;
     modalPingChart.update();
   } else {
     // Dedicated SmokePing mode for single target (Mediana P50 + Chmura Min..P95..Max + Avg + Max Spike)

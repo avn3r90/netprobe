@@ -651,6 +651,10 @@ func (e *Engine) executePingCycle() {
 		targets = append(targets, targetInfo{Target: "8.8.8.8", TargetType: "dns"})
 	}
 
+	if testMode == "all" || e.store.GetSetting("target_enabled_1.1.1.1", "1") == "1" {
+		targets = append(targets, targetInfo{Target: "1.1.1.1", TargetType: "dns"})
+	}
+
 	if testMode == "all" || e.store.GetSetting("target_enabled_9.9.9.9", "1") == "1" {
 		targets = append(targets, targetInfo{Target: "9.9.9.9", TargetType: "dns"})
 	}
