@@ -619,12 +619,21 @@ body.noc-theme {
 }
 
 .cell-num {
-  font-size: clamp(0.95rem, 1.25vw, 1.2rem);
+  font-size: clamp(0.9rem, 1.15vw, 1.15rem);
   font-weight: 700;
   color: var(--text-pure);
   line-height: 1.2;
   margin: 2px 0;
   white-space: nowrap;
+}
+
+#ribbonSpeedCell {
+  flex: 1.35;
+  min-width: 175px;
+}
+
+#kpiSpeed.cell-num {
+  font-size: clamp(0.82rem, 1.0vw, 1.05rem);
 }
 
 .cell-hint {
@@ -2986,7 +2995,15 @@ html, body {
   }
 
   .cell-num {
-    font-size: 1.15rem;
+    font-size: 1.1rem;
+  }
+
+  #ribbonSpeedCell {
+    min-width: 0;
+  }
+
+  #kpiSpeed.cell-num {
+    font-size: 0.92rem;
   }
 
   /* 4. Panels & Charts */
