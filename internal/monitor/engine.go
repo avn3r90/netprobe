@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"log"
 	"net"
+	"runtime"
+	"runtime/debug"
 	"strconv"
 	"strings"
 	"sync"
@@ -260,9 +262,23 @@ func (e *Engine) TriggerSpeedtestMulti(engine string) ([]*db.SpeedtestSample, er
 	}
 
 	// Try requested engine with automatic fallback cascade: ookla -> cloudflare -> fast
-	var sample *db.SpeedtestSample
-	var err error
+	sample, err := e.runSpeedtestWithFallback(engine)
+	if err != nil || sample == nil {
+		return nil, fmt.Errorf("pomiar przepustowości nie powiódł się (ostatni błąd: %v)", err)
+	}
 
+	sample.TrafficGuardStatus = tgStatus
+	sample.BackgroundTrafficMbps = tgTraffic
+	if err := e.store.SaveSpeedtestSample(*sample); err != nil {
+		log.Printf("[ENGINE] Failed to save speedtest sample: %v", err)
+	}
+	e.evaluateSpeedSLA(sample)
+	runtime.GC()
+	debug.FreeOSMemory()
+	return []*db.SpeedtestSample{sample}, nil
+}
+
+func (e *Engine) runSpeedtestWithFallback(engine string) (*db.SpeedtestSample, error) {
 	enginesToTry := []string{engine}
 	switch engine {
 	case "ookla":
@@ -273,6 +289,8 @@ func (e *Engine) TriggerSpeedtestMulti(engine string) ([]*db.SpeedtestSample, er
 		enginesToTry = append(enginesToTry, "cloudflare", "ookla")
 	}
 
+	var sample *db.SpeedtestSample
+	var err error
 	for _, eng := range enginesToTry {
 		sample, err = e.speedTest.Run(eng, "")
 		if err == nil && sample != nil {
@@ -280,22 +298,11 @@ func (e *Engine) TriggerSpeedtestMulti(engine string) ([]*db.SpeedtestSample, er
 				log.Printf("[SPEEDTEST] Silnik domyślny '%s' nie powiódł się, ale silnik zapasowy '%s' zakończył pomiar sukcesem (↓%.1f / ↑%.1f Mbps)",
 					engine, eng, sample.DownloadMbps, sample.UploadMbps)
 			}
-			break
+			return sample, nil
 		}
 		log.Printf("[SPEEDTEST] Silnik '%s' zwrócił błąd: %v", eng, err)
 	}
-
-	if sample == nil {
-		return nil, fmt.Errorf("pomiar przepustowości nie powiódł się (ostatni błąd: %v)", err)
-	}
-
-	sample.TrafficGuardStatus = tgStatus
-	sample.BackgroundTrafficMbps = tgTraffic
-	if err := e.store.SaveSpeedtestSample(*sample); err != nil {
-		log.Printf("[ENGINE] Failed to save speedtest sample: %v", err)
-	}
-	e.evaluateSpeedSLA(sample)
-	return []*db.SpeedtestSample{sample}, nil
+	return nil, err
 }
 
 func (e *Engine) evaluateSpeedSLA(sample *db.SpeedtestSample) {
@@ -1602,7 +1609,7 @@ func (e *Engine) RunFullAuditCycle(reason string) (*db.AuditRun, error) {
 			if auditEngine == "all" {
 				auditEngine = "ookla"
 			}
-			speedSample, err := e.speedTest.Run(auditEngine, "")
+			speedSample, err := e.runSpeedtestWithFallback(auditEngine)
 			if err == nil && speedSample != nil {
 				speedSample.TrafficGuardStatus = auditTGStatus
 				speedSample.BackgroundTrafficMbps = auditTGTraffic
@@ -1829,6 +1836,8 @@ func (e *Engine) RunFullAuditCycle(reason string) (*db.AuditRun, error) {
 	e.auditProgress.Message = "Pełny audyt wielopróbkowy (3x każdy test) zakończony pomyślnie!"
 	e.auditMu.Unlock()
 
+	runtime.GC()
+	debug.FreeOSMemory()
 	return audit, nil
 }
 

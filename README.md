@@ -1,12 +1,12 @@
-# NetProbe (`v0.11.2`)
+# NetProbe (`v0.11.3`)
 
 Samohostowana konsola telemetrii i diagnostyki sieciowej (NOC) w Go do ciągłego monitorowania opóźnień (ICMP Ping, SmokePing), stabilności (Jitter, Packet Loss, MOS), przepustowości (Ookla, Cloudflare, Fast.com), tras MTR oraz dostępności DNS/HTTP. Pełna historia zmian znajduje się w [`./CHANGELOG.md`](./CHANGELOG.md).
 
-## Ostatnie zmiany (`v0.11.2` – 2026-12-05)
+## Ostatnie zmiany (`v0.11.3` – 2026-12-13)
 
-- **Jasny motyw wysokiego kontrastu (`high-contrast-light`):** czyste białe tło (`#ffffff`), czarny tekst (`#000000`), wyraźne obramowania `2px`, niebieskie ramki fokusu (`#1d4ed8`) oraz wysokokontrastowe wykresy `Chart.js`.
-- **4 tryby motywu w nagłówku:** cykliczne przełączanie `Ciemny` → `Jasny` → `Wysoki kontrast (ciemny)` → `Wysoki kontrast (jasny)` z zapisem wyboru w `localStorage`.
-- **Dokumentacja:** aktualizacja linków repozytorium na GitHub (`https://github.com/avn3r90/netprobe.git`).
+- **Naprawa Watchdoga RAM (`load-shedding` w Dockerze):** usunięto zawyżanie pomiaru pamięci przez `runtime.MemStats.Sys` (które obejmuje zwolnioną pamięć `HeapReleased` i blokowało w tle DNS, Speedtest oraz okresowe audyty 15-min, podczas gdy działał sam Ping). Dodano też ograniczenie częstotliwości logów ostrzegawczych watchdoga (co 60s) oraz zwalnianie pamięci `debug.FreeOSMemory()` po ciężkich testach.
+- **Kaskadowy fallback Speedtestu w audytach okresowych:** `RunFullAuditCycle()` korzysta teraz z tej samej ścieżki awaryjnej (`ookla → cloudflare → fast`) co testy ręczne.
+- **Poprawki czytelności jasnych motywów:** poprawiono kontrast paska `.protocol-health-strip` w motywach `light`, `high-contrast` oraz `high-contrast-light`.
 
 ## Podgląd interfejsu
 

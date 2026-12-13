@@ -39,8 +39,9 @@ type Watchdog struct {
 	currentUsage uint64
 	limitBytes   uint64
 	usagePercent float64
-	cgroupVer    string
-	lastChecked  time.Time
+	cgroupVer      string
+	lastChecked    time.Time
+	lastWarningLog time.Time
 
 	warningHooks   []func()
 	emergencyHooks []func()
@@ -174,9 +175,13 @@ func (w *Watchdog) checkCycle() {
 
 	// 2. Warning Level (>= 70%): Shed load, truncate buffers, invoke GC & FreeOSMemory
 	if percent >= w.warningThreshold {
-		w.isHighPressure.Store(true)
-		log.Printf("[WATCHDOG] ⚠️ PODWYŻSZONE ZUŻYCIE PAMIĘCI RAM: %.1f MB / %.1f MB (%.1f%%). Aktywacja samoobrony (load-shedding)...",
-			float64(usage)/(1024*1024), float64(limit)/(1024*1024), percent*100.0)
+		wasHighPressure := w.isHighPressure.Swap(true)
+		now := time.Now()
+		if !wasHighPressure || now.Sub(w.lastWarningLog) >= 60*time.Second {
+			w.lastWarningLog = now
+			log.Printf("[WATCHDOG] ⚠️ PODWYŻSZONE ZUŻYCIE PAMIĘCI RAM: %.1f MB / %.1f MB (%.1f%%). Aktywacja samoobrony (load-shedding)...",
+				float64(usage)/(1024*1024), float64(limit)/(1024*1024), percent*100.0)
+		}
 
 		w.mu.RLock()
 		hooks := append([]func(){}, w.warningHooks...)
@@ -223,12 +228,9 @@ func ReadMemoryMetrics() (usage uint64, limit uint64, source string) {
 				curBytes -= inactiveFile
 			}
 		}
-		// Floor at process RSS / runtime Sys to guarantee we never under-report real process memory
+		// Floor at actual physical process RSS (never m.Sys, which includes HeapReleased virtual reservations)
 		if rss > 0 && curBytes < rss {
 			curBytes = rss
-		}
-		if m.Sys > curBytes {
-			curBytes = m.Sys
 		}
 
 		maxBytes, okMax := readCgroupV2Max("/sys/fs/cgroup/memory.max")
@@ -252,9 +254,6 @@ func ReadMemoryMetrics() (usage uint64, limit uint64, source string) {
 		if rss > 0 && curBytes < rss {
 			curBytes = rss
 		}
-		if m.Sys > curBytes {
-			curBytes = m.Sys
-		}
 
 		if limitBytes, okLimit := readUint64FromFile("/sys/fs/cgroup/memory/memory.limit_in_bytes"); okLimit {
 			// Values close to 2^63 or max uint64 mean unlimited
@@ -265,10 +264,13 @@ func ReadMemoryMetrics() (usage uint64, limit uint64, source string) {
 		return curBytes, getFallbackLimit(), "cgroup-v1-nolimit"
 	}
 
-	// 3. Fallback to Go runtime stats / RSS
-	usage = m.Sys // Total bytes obtained from OS
-	if rss > 0 && rss > usage {
+	// 3. Fallback to physical RSS or active Go runtime memory (excluding HeapReleased)
+	if rss > 0 {
 		usage = rss
+	} else if m.Sys > m.HeapReleased {
+		usage = m.Sys - m.HeapReleased
+	} else {
+		usage = m.HeapInuse + m.StackInuse
 	}
 
 	return usage, getFallbackLimit(), "process-runtime"

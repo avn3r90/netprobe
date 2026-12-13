@@ -3,6 +3,16 @@
 Wszystkie istotne zmiany w projekcie NetProbe są dokumentowane w tym pliku.
 Format bazuje na [Keep a Changelog](https://keepachangelog.com/pl/1.0.0/), a wersjonowanie na [Semantic Versioning](https://semver.org/).
 
+## [0.11.3] - 2026-12-13
+
+### Naprawiono
+- **Blokada pętli w tle przez `Watchdog` (`ReadMemoryMetrics`):**
+  - Usunięto podłogę `m.Sys` z odczytu pamięci cgroup v1/v2 (oraz `HeapReleased` w trybie fallback), ponieważ `runtime.MemStats.Sys` zachowuje wirtualne rezerwacje po `debug.FreeOSMemory()` i utrzymywało `IsHighPressure` na stałe powyżej 70%, zatrzymując cykliczne testy DNS, HTTP, Speedtest oraz audyty 15-minutowe.
+  - Ograniczono powtarzanie logu ostrzegawczego watchdoga do 1 wpisu na 60 sekund.
+  - Dodano `runtime.GC()` + `debug.FreeOSMemory()` po zakończeniu `TriggerSpeedtest()` oraz `RunFullAuditCycle()`.
+- **Fallback Speedtestu w audycie okresowym:** `RunFullAuditCycle()` współdzieli teraz kaskadę awaryjną `ookla → cloudflare → fast` z `TriggerSpeedtest()`.
+- **Czytelność paska protokołów w jasnych motywach:** poprawiono kontrast `.protocol-health-strip` i `.proto-pill` w motywach `light`, `high-contrast` i `high-contrast-light`.
+
 ## [0.11.2] - 2026-12-05
 
 ### Dodano
