@@ -90,3 +90,24 @@ total_inactive_file 629145600
 		t.Errorf("expected anon 25165824, got %d", statMap["anon"])
 	}
 }
+
+func TestWatchdogTrimHookAndIdleReclaim(t *testing.T) {
+	wd := NewWatchdog(0.70, 0.90, 50*time.Millisecond)
+	var trimmed atomic.Bool
+	wd.RegisterTrimHook(func() {
+		trimmed.Store(true)
+	})
+
+	// Force trigger via softTrimThreshold (percent >= 0.45)
+	wd.maybeTrimIdleMemory(0.50)
+	if !trimmed.Load() {
+		t.Fatalf("expected trim hook to execute when percent >= softTrimThreshold")
+	}
+
+	// Subsequent call within 2 minutes must be throttled
+	trimmed.Store(false)
+	wd.maybeTrimIdleMemory(0.60)
+	if trimmed.Load() {
+		t.Fatalf("expected trim hook to be throttled within 2 minutes")
+	}
+}

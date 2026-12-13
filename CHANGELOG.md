@@ -3,6 +3,17 @@
 Wszystkie istotne zmiany w projekcie NetProbe są dokumentowane w tym pliku.
 Format bazuje na [Keep a Changelog](https://keepachangelog.com/pl/1.0.0/), a wersjonowanie na [Semantic Versioning](https://semver.org/).
 
+## [0.11.4] - 2026-12-13
+
+### Dodano
+- **Idle Memory Reclaimer & Soft Trim w `Watchdog`:**
+  - Nowy hook `RegisterTrimHook()` oraz `Store.ShrinkMemory()` (`PRAGMA shrink_memory;`).
+  - Automatyczne sprzątanie pamięci w tle (nie częściej niż co 2 minuty), gdy zużycie RAM osiągnie miękki próg 45% lub w *idle* zalega `> 32 MB` niezwolnionej sterty (`HeapIdle - HeapReleased`), bez aktywowania trybu `load-shedding`.
+  - Test jednostkowy `TestWatchdogTrimHookAndIdleReclaim`.
+
+### Zmieniono
+- Obniżono domyślny `GOMEMLIMIT` z `800MiB` do `512MiB` (w `cmd/netprobe/main.go` i `docker-compose.yml`) oraz ustawiono `GOGC=50` w `docker-compose.yml`.
+
 ## [0.11.3] - 2026-12-13
 
 ### Naprawiono

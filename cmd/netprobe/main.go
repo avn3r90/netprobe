@@ -16,18 +16,18 @@ import (
 	"netprobe/internal/web"
 )
 
-const Version = "0.11.3"
+const Version = "0.11.4"
 
 func main() {
 	log.Println("==================================================")
 	log.Printf("⚡ NetProbe v%s - Sieciowy Monitor Jakości i Stabilności\n", Version)
 	log.Println("==================================================")
 
-	// Set internal runtime memory limit (GOMEMLIMIT) below container limit (~80%)
-	// This forces Go GC to be aggressive before container OOM killer triggers.
+	// Set internal runtime memory limit (GOMEMLIMIT) below container limit (~50%)
+	// This forces Go GC to stay lean and avoid unnecessary heap growth in 1GB containers.
 	if os.Getenv("GOMEMLIMIT") == "" {
-		debug.SetMemoryLimit(800 * 1024 * 1024)
-		log.Println("[RUNTIME] GOMEMLIMIT auto-configured to 800 MiB (80% of 1GB container limit)")
+		debug.SetMemoryLimit(512 * 1024 * 1024)
+		log.Println("[RUNTIME] GOMEMLIMIT auto-configured to 512 MiB (50% of 1GB container limit)")
 	} else {
 		log.Printf("[RUNTIME] GOMEMLIMIT active from environment: %s\n", os.Getenv("GOMEMLIMIT"))
 	}
@@ -48,6 +48,12 @@ func main() {
 
 	// Process Self-Defense Watchdog (70% warning / load-shedding, 90% controlled emergency restart)
 	watchdog := system.NewWatchdog(0.70, 0.90, 3*time.Second)
+	watchdog.RegisterTrimHook(func() {
+		store.ShrinkMemory()
+	})
+	watchdog.RegisterWarningHook(func() {
+		store.ShrinkMemory()
+	})
 	watchdog.RegisterEmergencyHook(func() {
 		log.Println("[EMERGENCY] Flushing database WAL before controlled restart...")
 		_ = store.Close()

@@ -42,9 +42,12 @@ type Watchdog struct {
 	cgroupVer      string
 	lastChecked    time.Time
 	lastWarningLog time.Time
+	lastTrimAt     time.Time
 
-	warningHooks   []func()
-	emergencyHooks []func()
+	softTrimThreshold float64 // e.g. 0.45 (45%)
+	trimHooks         []func()
+	warningHooks      []func()
+	emergencyHooks    []func()
 
 	ctx    context.Context
 	cancel context.CancelFunc
@@ -64,12 +67,20 @@ func NewWatchdog(warningThresh, criticalThresh float64, interval time.Duration) 
 
 	ctx, cancel := context.WithCancel(context.Background())
 	return &Watchdog{
+		softTrimThreshold: 0.45,
 		warningThreshold:  warningThresh,
 		criticalThreshold: criticalThresh,
 		checkInterval:     interval,
 		ctx:               ctx,
 		cancel:            cancel,
 	}
+}
+
+// RegisterTrimHook registers a callback invoked during idle/soft memory reclamation.
+func (w *Watchdog) RegisterTrimHook(fn func()) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.trimHooks = append(w.trimHooks, fn)
 }
 
 func (w *Watchdog) RegisterWarningHook(fn func()) {
@@ -210,6 +221,51 @@ func (w *Watchdog) checkCycle() {
 		log.Printf("[WATCHDOG] 🟢 Pamięć RAM powróciła do poziomu bezpiecznego: %.1f MB / %.1f MB (%.1f%%). Pełny monitoring aktywny.",
 			float64(usage)/(1024*1024), float64(limit)/(1024*1024), percent*100.0)
 	}
+
+	// 4. Preventive Soft Trim & Idle Memory Reclaimer (every >= 2 min when >= 45% RAM or > 32 MB unreleased Go heap)
+	w.maybeTrimIdleMemory(percent)
+}
+
+func (w *Watchdog) maybeTrimIdleMemory(percent float64) {
+	now := time.Now()
+	w.mu.RLock()
+	sinceTrim := now.Sub(w.lastTrimAt)
+	softThresh := w.softTrimThreshold
+	hooks := append([]func(){}, w.trimHooks...)
+	w.mu.RUnlock()
+
+	if sinceTrim < 2*time.Minute {
+		return
+	}
+
+	var ms runtime.MemStats
+	runtime.ReadMemStats(&ms)
+	unreleasedIdle := uint64(0)
+	if ms.HeapIdle > ms.HeapReleased {
+		unreleasedIdle = ms.HeapIdle - ms.HeapReleased
+	}
+
+	if percent < softThresh && unreleasedIdle < 32*1024*1024 {
+		return
+	}
+
+	w.mu.Lock()
+	w.lastTrimAt = now
+	w.mu.Unlock()
+
+	for _, hook := range hooks {
+		func() {
+			defer func() {
+				if r := recover(); r != nil {
+					log.Printf("[WATCHDOG] Błąd w trim hook: %v", r)
+				}
+			}()
+			hook()
+		}()
+	}
+
+	runtime.GC()
+	debug.FreeOSMemory()
 }
 
 // ReadMemoryMetrics detects current RAM usage and limit from cgroup v2, cgroup v1, or Go runtime.

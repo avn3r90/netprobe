@@ -14,9 +14,9 @@ services:
       - ./data:/data
     environment:
       - PORT=44555
-      # Limit pamięci runtime Go (80% z 1GB limitu kontenera) oraz wskaźnik GC
-      - GOMEMLIMIT=800MiB
-      - GOGC=100
+      # Limit pamięci runtime Go (50% z 1GB limitu kontenera) oraz bardziej agresywny GC
+      - GOMEMLIMIT=512MiB
+      - GOGC=50
       # Adres IP Twojego routera domowego (np. 192.168.1.1 lub 192.168.50.1)
       - ROUTER_IP=192.168.50.1
       # Interwał próbkowania pingu (w sekundach)

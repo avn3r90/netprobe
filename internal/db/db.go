@@ -1803,3 +1803,11 @@ func (s *Store) GetAuditRuns(limit int, since time.Time) ([]AuditRun, error) {
 	return list, nil
 }
 
+
+// ShrinkMemory asks SQLite to release as much cached page memory as possible back to the allocator.
+func (s *Store) ShrinkMemory() {
+	if s == nil || s.db == nil {
+		return
+	}
+	_, _ = s.db.Exec(`PRAGMA shrink_memory;`)
+}
