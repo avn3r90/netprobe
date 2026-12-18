@@ -24,13 +24,11 @@ import (
 type SpeedtestRunner struct {
 	mu         sync.Mutex
 	isRunning  atomic.Bool
-	client     *speedtest.Speedtest
 	httpClient *http.Client
 }
 
 func NewSpeedtestRunner() *SpeedtestRunner {
 	return &SpeedtestRunner{
-		client: speedtest.New(),
 		httpClient: &http.Client{
 			Timeout: 20 * time.Second,
 			Transport: &http.Transport{
@@ -57,6 +55,7 @@ func (r *SpeedtestRunner) Run(engine string, customServerID string) (*db.Speedte
 	defer r.mu.Unlock()
 
 	defer func() {
+		r.httpClient.CloseIdleConnections()
 		cleanSpeedtestTemp()
 		runtime.GC()
 		debug.FreeOSMemory()
@@ -86,6 +85,7 @@ func (r *SpeedtestRunner) RunAll() ([]*db.SpeedtestSample, error) {
 	defer r.mu.Unlock()
 
 	defer func() {
+		r.httpClient.CloseIdleConnections()
 		cleanSpeedtestTemp()
 		runtime.GC()
 		debug.FreeOSMemory()
@@ -128,7 +128,8 @@ func (r *SpeedtestRunner) RunAll() ([]*db.SpeedtestSample, error) {
 func (r *SpeedtestRunner) runOokla(customServerID string) (*db.SpeedtestSample, error) {
 	log.Println("[SPEEDTEST] [Ookla] Starting network throughput test...")
 
-	serverList, err := r.client.FetchServers()
+	client := speedtest.New()
+	serverList, err := client.FetchServers()
 	if err != nil {
 		return nil, fmt.Errorf("failed to fetch speedtest servers: %w", err)
 	}

@@ -1159,7 +1159,7 @@ func (s *Store) GetPingSeries(since time.Time) ([]SeriesPoint, error) {
 	WHERE timestamp >= ? AND target_type != 'audit'
 	GROUP BY (strftime('%s', timestamp) / ?), target
 	ORDER BY bucket_time ASC
-	LIMIT 1500`
+	LIMIT 3000`
 
 	rows, err := s.db.Query(query, bucketSeconds, bucketSeconds, sinceStr, bucketSeconds)
 	if err != nil {

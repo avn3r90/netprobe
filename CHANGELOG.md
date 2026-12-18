@@ -3,6 +3,14 @@
 Wszystkie istotne zmiany w projekcie NetProbe są dokumentowane w tym pliku.
 Format bazuje na [Keep a Changelog](https://keepachangelog.com/pl/1.0.0/), a wersjonowanie na [Semantic Versioning](https://semver.org/).
 
+## [0.11.6] - 2026-12-18
+
+### Naprawiono i ulepszono
+- **Zwalnianie pamięci `speedtest-go` po testach (`SpeedtestRunner`, `BufferbloatRunner`):** tworzenie świeżego klienta `speedtest.New()` per pomiar oraz wywoływanie `httpClient.CloseIdleConnections()` po zakończeniu testu, aby nie przetrzymywać w pamięci list serwerów i buforów między cyklami.
+- **Dostrojone progi `Watchdog`:** podniesienie progu `warningThreshold` na `75%` (histereza powrotu `3%` → `72%`, przy zachowanym miękkim `softTrimThreshold` na `45%`), aby chwilowe piki po speedteście nie blokowały trwale pętli DNS/Speedtest/Audyt.
+- **Diagnostyka pamięci w `/api/status`:** dodano pola `heap_alloc_mb`, `heap_inuse_mb`, `heap_idle_mb`, `heap_released_mb`, `stack_inuse_mb` oraz `num_goroutine` do obiektu `memory_watchdog`.
+- **Pełna retencja na wykresie 24H:** zwiększono limit bucketów `GetPingSeries` z `1500` do `3000` dla 7 celów równolegle.
+
 ## [0.11.5] - 2026-12-13
 
 ### Dodano

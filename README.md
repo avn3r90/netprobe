@@ -1,11 +1,12 @@
-# NetProbe (`v0.11.5`)
+# NetProbe (`v0.11.6`)
 
 Samohostowana konsola telemetrii i diagnostyki sieciowej (NOC) w Go do ciągłego monitorowania opóźnień (ICMP Ping, SmokePing), stabilności (Jitter, Packet Loss, MOS), przepustowości (Ookla, Cloudflare, Fast.com), tras MTR oraz dostępności DNS/HTTP. Pełna historia zmian znajduje się w [`./CHANGELOG.md`](./CHANGELOG.md).
 
-## Ostatnie zmiany (`v0.11.5` – 2026-12-13)
+## Ostatnie zmiany (`v0.11.6` – 2026-12-18)
 
-- **Więcej niezależnych celów na wykresie Multi-Ping:** dodano `1.1.1.1` (Cloudflare) do domyślnych celów pingu oraz osobne linie i legendę dla `1.1.1.1` (Cloudflare) i `9.9.9.9` (Quad9) obok `Router`, `ISP`, `8.8.8.8` i `Własne cele`.
-- **Dopasowanie kafelka `PRZEPUSTOWOŚĆ`:** zwiększono szerokość `#ribbonSpeedCell` i dopasowano rozmiar fontu `#kpiSpeed`, aby wartości np. `↓573 / ↑538 Mbps` mieściły się z marginesem.
+- **Brak przetrzymywania buforów `speedtest-go`:** `SpeedtestRunner` i `BufferbloatRunner` tworzą świeżego klienta per pomiar i zamykają nieużywane połączenia (`CloseIdleConnections()`), dzięki czemu pamięć wraca po teście.
+- **Lepsze progi `Watchdog` & telemetria sterty Go:** `warningThreshold` ustawiony na `75%` (powrót poniżej `72%`), miękki `softTrimThreshold` na `45%`, a `/api/status` raportuje teraz `heap_alloc_mb`, `heap_inuse_mb`, `heap_released_mb` oraz `num_goroutine`.
+- **Większy limit serii `24H` (`GetPingSeries`):** zwiększono `LIMIT` z `1500` do `3000` bucketów dla wszystkich 7 celów równolegle.
 
 ## Podgląd interfejsu
 

@@ -25,6 +25,12 @@ type WatchdogStatus struct {
 	IsHighPressure    bool      `json:"is_high_pressure"`
 	CgroupVersion     string    `json:"cgroup_version"`
 	LastChecked       time.Time `json:"last_checked"`
+	HeapAllocMB       float64   `json:"heap_alloc_mb"`
+	HeapInuseMB       float64   `json:"heap_inuse_mb"`
+	HeapIdleMB        float64   `json:"heap_idle_mb"`
+	HeapReleasedMB    float64   `json:"heap_released_mb"`
+	StackInuseMB      float64   `json:"stack_inuse_mb"`
+	NumGoroutine      int       `json:"num_goroutine"`
 }
 
 // Watchdog monitors RAM consumption via cgroups or runtime memory stats
@@ -101,19 +107,36 @@ func (w *Watchdog) IsHighPressure() bool {
 
 func (w *Watchdog) GetStatus() WatchdogStatus {
 	w.mu.RLock()
-	defer w.mu.RUnlock()
+	usage := w.currentUsage
+	limit := w.limitBytes
+	pct := w.usagePercent
+	cgVer := w.cgroupVer
+	lastChk := w.lastChecked
+	warnThresh := w.warningThreshold * 100.0
+	critThresh := w.criticalThreshold * 100.0
+	w.mu.RUnlock()
+
+	var ms runtime.MemStats
+	runtime.ReadMemStats(&ms)
+	const mb = 1024.0 * 1024.0
 
 	return WatchdogStatus{
-		UsageBytes:        w.currentUsage,
-		UsageMB:           float64(w.currentUsage) / (1024 * 1024),
-		LimitBytes:        w.limitBytes,
-		LimitMB:           float64(w.limitBytes) / (1024 * 1024),
-		UsagePercent:      w.usagePercent,
-		WarningThreshold:  w.warningThreshold * 100.0,
-		CriticalThreshold: w.criticalThreshold * 100.0,
+		UsageBytes:        usage,
+		UsageMB:           float64(usage) / mb,
+		LimitBytes:        limit,
+		LimitMB:           float64(limit) / mb,
+		UsagePercent:      pct,
+		WarningThreshold:  warnThresh,
+		CriticalThreshold: critThresh,
 		IsHighPressure:    w.isHighPressure.Load(),
-		CgroupVersion:     w.cgroupVer,
-		LastChecked:       w.lastChecked,
+		CgroupVersion:     cgVer,
+		LastChecked:       lastChk,
+		HeapAllocMB:       float64(ms.HeapAlloc) / mb,
+		HeapInuseMB:       float64(ms.HeapInuse) / mb,
+		HeapIdleMB:        float64(ms.HeapIdle) / mb,
+		HeapReleasedMB:    float64(ms.HeapReleased) / mb,
+		StackInuseMB:      float64(ms.StackInuse) / mb,
+		NumGoroutine:      runtime.NumGoroutine(),
 	}
 }
 
@@ -215,8 +238,8 @@ func (w *Watchdog) checkCycle() {
 		return
 	}
 
-	// 3. Recovery (below warning threshold - 5% hysteresis)
-	if w.isHighPressure.Load() && percent < (w.warningThreshold-0.05) {
+	// 3. Recovery (below warning threshold - 3% hysteresis)
+	if w.isHighPressure.Load() && percent < (w.warningThreshold-0.03) {
 		w.isHighPressure.Store(false)
 		log.Printf("[WATCHDOG] 🟢 Pamięć RAM powróciła do poziomu bezpiecznego: %.1f MB / %.1f MB (%.1f%%). Pełny monitoring aktywny.",
 			float64(usage)/(1024*1024), float64(limit)/(1024*1024), percent*100.0)

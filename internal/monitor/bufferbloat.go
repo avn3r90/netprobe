@@ -18,13 +18,10 @@ import (
 type BufferbloatRunner struct {
 	mu        sync.Mutex
 	isRunning atomic.Bool
-	client    *speedtest.Speedtest
 }
 
 func NewBufferbloatRunner() *BufferbloatRunner {
-	return &BufferbloatRunner{
-		client: speedtest.New(),
-	}
+	return &BufferbloatRunner{}
 }
 
 func (r *BufferbloatRunner) IsRunning() bool {
@@ -61,7 +58,8 @@ func (r *BufferbloatRunner) Run(pingTarget string) (*db.BufferbloatSample, error
 	log.Printf("[BUFFERBLOAT] Ping spoczynkowy (Idle): %.1f ms", idleRtt)
 
 	// Krok 2: Wyszukanie najbliższego serwera transmisyjnego
-	serverList, err := r.client.FetchServers()
+	client := speedtest.New()
+	serverList, err := client.FetchServers()
 	if err != nil {
 		return nil, fmt.Errorf("błąd pobierania listy serwerów testowych: %w", err)
 	}

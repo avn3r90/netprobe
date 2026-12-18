@@ -16,7 +16,7 @@ import (
 	"netprobe/internal/web"
 )
 
-const Version = "0.11.5"
+const Version = "0.11.6"
 
 func main() {
 	log.Println("==================================================")
@@ -46,8 +46,8 @@ func main() {
 	geoSvc := geo.NewService()
 	engine := monitor.NewEngine(cfg, store, geoSvc)
 
-	// Process Self-Defense Watchdog (70% warning / load-shedding, 90% controlled emergency restart)
-	watchdog := system.NewWatchdog(0.70, 0.90, 3*time.Second)
+	// Process Self-Defense Watchdog (75% warning / load-shedding, 90% controlled emergency restart)
+	watchdog := system.NewWatchdog(0.75, 0.90, 3*time.Second)
 	watchdog.RegisterTrimHook(func() {
 		store.ShrinkMemory()
 	})
