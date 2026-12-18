@@ -690,7 +690,7 @@ func (e *Engine) executePingCycle() {
 	if e.watchdog != nil && e.watchdog.IsHighPressure() {
 		var vitalTargets []targetInfo
 		for _, t := range targets {
-			if t.TargetType == "router" || t.Target == "8.8.8.8" {
+			if t.TargetType == "router" || t.Target == "8.8.8.8" || t.Target == "1.1.1.1" || t.Target == "9.9.9.9" {
 				vitalTargets = append(vitalTargets, t)
 			}
 		}

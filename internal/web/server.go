@@ -567,6 +567,7 @@ func (s *Server) handleGetTargets(w http.ResponseWriter, r *http.Request) {
 	routerEnabled := s.store.GetSetting("target_enabled_router", "1") == "1"
 	nearestEnabled := s.store.GetSetting("target_enabled_nearest", "1") == "1"
 	googleEnabled := s.store.GetSetting("target_enabled_8.8.8.8", "1") == "1"
+	cloudflareEnabled := s.store.GetSetting("target_enabled_1.1.1.1", "1") == "1"
 	quad9Enabled := s.store.GetSetting("target_enabled_9.9.9.9", "1") == "1"
 	ciscoEnabled := s.store.GetSetting("target_enabled_208.67.222.222", "1") == "1"
 	adguardEnabled := s.store.GetSetting("target_enabled_94.140.14.14", "1") == "1"
@@ -606,6 +607,13 @@ func (s *Server) handleGetTargets(w http.ResponseWriter, r *http.Request) {
 		Type:    "dns",
 		Builtin: true,
 		Enabled: googleEnabled,
+	})
+	list = append(list, TargetItem{
+		Host:    "1.1.1.1",
+		Label:   "Cloudflare DNS",
+		Type:    "dns",
+		Builtin: true,
+		Enabled: cloudflareEnabled,
 	})
 	list = append(list, TargetItem{
 		Host:    "9.9.9.9",
