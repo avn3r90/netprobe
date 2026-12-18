@@ -1,12 +1,10 @@
-# NetProbe (`v0.11.7`)
+# NetProbe (`v0.11.8`)
 
 Samohostowana konsola telemetrii i diagnostyki sieciowej (NOC) w Go do ciągłego monitorowania opóźnień (ICMP Ping, SmokePing), stabilności (Jitter, Packet Loss, MOS), przepustowości (Ookla, Cloudflare, Fast.com), tras MTR oraz dostępności DNS/HTTP. Pełna historia zmian znajduje się w [`./CHANGELOG.md`](./CHANGELOG.md).
 
-## Ostatnie zmiany (`v0.11.7` – 2026-12-18)
+## Ostatnie zmiany (`v0.11.8` – 2026-12-18)
 
-- **Walidacja Speedtestu (`0 Mbps`) i fallback:** odrzucanie wyników `<= 0.1 Mbps` w `Ookla` / `Cloudflare` (plus sprawdzanie `HTTP 200` i nagłówków w Cloudflare) z automatycznym przełączeniem na silnik zapasowy.
-- **Poprawa wykresu Multi-Ping (`24H`):** kluczowanie po pełnym timestampie i `spanGaps: false` eliminuje poziome proste linie przez całą dobę; dodano `1.1.1.1` do panelu **CELE POMIAROWE**.
-- **Spójny harmonogram:** Ping, DNS i HTTP próbkują wspólnie co wybrany interwał (domyślnie `3 min`), a Speedtest ma własny interwał w Ustawieniach (domyślnie `10 min`).
+- **Rotacja dostawców Speedtest (`rotate`):** nowy domyślny tryb `🔄 Rotacja`, dzięki któremu każdy kolejny pomiar w tle (oraz w audycie) korzysta naprzemiennie z **Ookla → Cloudflare → Fast.com** (z fallbackiem w razie błędu).
 
 ## Podgląd interfejsu
 

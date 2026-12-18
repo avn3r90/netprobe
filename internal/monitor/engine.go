@@ -49,6 +49,9 @@ type Engine struct {
 	diagMu     sync.RWMutex
 	latestUDP  *UDPProbeResult
 	latestSNMP *SNMPStatus
+
+	speedtestRotMu  sync.Mutex
+	speedtestRotIdx int
 }
 
 func NewEngine(cfg *config.Config, store *db.Store, geoSvc *geo.Service) *Engine {
@@ -221,13 +224,26 @@ func (e *Engine) TriggerSpeedtest(engine string) (*db.SpeedtestSample, error) {
 	return samples[0], nil
 }
 
+func (e *Engine) nextRotatingSpeedtestEngine() string {
+	providers := []string{"ookla", "cloudflare", "fast"}
+	e.speedtestRotMu.Lock()
+	picked := providers[e.speedtestRotIdx%len(providers)]
+	e.speedtestRotIdx++
+	e.speedtestRotMu.Unlock()
+	log.Printf("[SPEEDTEST] Tryb rotacyjny: wybrano silnik '%s'", picked)
+	return picked
+}
+
 func (e *Engine) TriggerSpeedtestMulti(engine string) ([]*db.SpeedtestSample, error) {
 	if e.watchdog != nil && e.watchdog.IsHighPressure() {
 		return nil, fmt.Errorf("serwer znajduje się pod wysokim obciążeniem pamięci RAM (samoobrona aktywna, load-shedding); pomiar przepustowości odrzucony")
 	}
 
 	if engine == "" {
-		engine = e.store.GetSetting("speedtest_default_engine", "ookla")
+		engine = e.store.GetSetting("speedtest_default_engine", "rotate")
+	}
+	if engine == "rotate" {
+		engine = e.nextRotatingSpeedtestEngine()
 	}
 
 	// 1. Verify network background traffic via Traffic Guard
@@ -1087,7 +1103,7 @@ func (e *Engine) runSpeedtestLoop() {
 			summary, err := e.store.GetSummaryStats(time.Now().Add(-interval))
 			if err == nil && summary.LatestSpeedtest == nil {
 				log.Println("[ENGINE] Brak próbek Speedtest w oknie interwału - uruchamianie początkowego testu przepustowości...")
-				defEngine := e.store.GetSetting("speedtest_default_engine", "ookla")
+				defEngine := e.store.GetSetting("speedtest_default_engine", "rotate")
 				if _, err := e.TriggerSpeedtest(defEngine); err != nil {
 					log.Printf("[ENGINE] Startup speedtest error: %v", err)
 				}
@@ -1114,7 +1130,7 @@ func (e *Engine) runSpeedtestLoop() {
 				continue
 			}
 
-			defEngine := e.store.GetSetting("speedtest_default_engine", "ookla")
+			defEngine := e.store.GetSetting("speedtest_default_engine", "rotate")
 			_, err := e.TriggerSpeedtest(defEngine)
 			if err != nil {
 				log.Printf("[ENGINE] Scheduled speedtest error: %v", err)
@@ -1632,9 +1648,9 @@ func (e *Engine) RunFullAuditCycle(reason string) (*db.AuditRun, error) {
 			progressPct := 35 + (iter-1)*12
 			updateProgress(3, progressPct, fmt.Sprintf("Krok 3/5: Pomiar przepustowości Speedtest (Próba %d/3: Download & Upload)...", iter))
 
-			auditEngine := e.store.GetSetting("speedtest_default_engine", "ookla")
-			if auditEngine == "all" {
-				auditEngine = "ookla"
+			auditEngine := e.store.GetSetting("speedtest_default_engine", "rotate")
+			if auditEngine == "all" || auditEngine == "rotate" || auditEngine == "" {
+				auditEngine = e.nextRotatingSpeedtestEngine()
 			}
 			speedSample, err := e.runSpeedtestWithFallback(auditEngine)
 			if err == nil && speedSample != nil {

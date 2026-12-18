@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>NetProbe // Telemetria Sieciowa v0.11.7</title>
+  <title>NetProbe // Telemetria Sieciowa v0.11.8</title>
   <link rel="stylesheet" href="style.css">
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.2/dist/chart.umd.min.js"></script>
 </head>
@@ -22,7 +22,7 @@
         <div class="brand-text">
           <div class="brand-title">
             <span>NETPROBE</span>
-            <span class="sys-ver">v0.11.7</span>
+            <span class="sys-ver">v0.11.8</span>
             <a id="updateAvailableBadge" class="update-badge hidden" href="https://github.com/avn3r90/netprobe/releases" target="_blank" rel="noopener noreferrer" title="Dostępna nowa wersja na GitHub">🆕 --</a>
           </div>
           <div class="brand-sub">KONSOLA TELEMETRII I DIAGNOSTYKI SIECIOWEJ</div>
@@ -94,6 +94,7 @@
               <span class="btn-dot pulse-blue"></span> TEST PRĘDKOŚCI
             </button>
             <select id="quickSpeedtestEngineSelect" class="ops-input mono" style="padding:0.32rem 0.5rem; font-size:0.75rem; height:auto; background:rgba(15,23,42,0.9); border-color:rgba(59,130,246,0.5); color:#93c5fd; border-radius:4px;" title="Wybierz silnik speedtestu">
+              <option value="rotate">🔄 Rotacja</option>
               <option value="ookla">Ookla</option>
               <option value="cloudflare">Cloudflare</option>
               <option value="fast">Fast.com</option>
@@ -884,7 +885,8 @@
               <div class="field-box">
                 <label for="setSpeedtestEngine">Domyślny silnik pomiaru prędkości:</label>
                 <select id="setSpeedtestEngine" class="ops-input">
-                  <option value="ookla" selected>Ookla Speedtest (Serwery certyfikowane)</option>
+                  <option value="rotate" selected>🔄 Rotacja (Ookla → Cloudflare → Fast.com)</option>
+                  <option value="ookla">Ookla Speedtest (Serwery certyfikowane)</option>
                   <option value="cloudflare">Cloudflare Edge (speed.cloudflare.com Anycast CDN)</option>
                   <option value="fast">Netflix Fast.com (Serwery Open Connect CDN)</option>
                   <option value="all">⚡ Wszystkie (Sekwencyjny test porównawczy 3 silników)</option>
@@ -1708,7 +1710,7 @@
     <div class="update-popup-icon">🚀</div>
     <div class="update-popup-body">
       <div class="update-popup-title">Dostępna nowa wersja NetProbe: <strong id="updatePopupVersion">v--</strong></div>
-      <div class="update-popup-sub mono" id="updatePopupDetail">Obecna: v0.11.7</div>
+      <div class="update-popup-sub mono" id="updatePopupDetail">Obecna: v0.11.8</div>
       <div class="update-popup-actions">
         <a id="updatePopupLink" href="https://github.com/avn3r90/netprobe/releases" target="_blank" rel="noopener noreferrer" class="update-popup-btn">Zobacz wydanie na GitHub →</a>
       </div>

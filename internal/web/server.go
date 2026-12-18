@@ -39,7 +39,7 @@ func NewServer(cfg *config.Config, store *db.Store, geoSvc *geo.Service, engine 
 		store:          store,
 		geoSvc:         geoSvc,
 		engine:         engine,
-		versionChecker: NewVersionChecker("0.11.7"),
+		versionChecker: NewVersionChecker("0.11.8"),
 		mux:            http.NewServeMux(),
 		startTime:      time.Now(),
 	}
@@ -250,7 +250,7 @@ func (s *Server) handleTestAlert(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleVersionCheck(w http.ResponseWriter, r *http.Request) {
 	if s.versionChecker == nil {
-		writeJSON(w, http.StatusOK, VersionCheckResult{CurrentVersion: "0.11.7"})
+		writeJSON(w, http.StatusOK, VersionCheckResult{CurrentVersion: "0.11.8"})
 		return
 	}
 	writeJSON(w, http.StatusOK, s.versionChecker.Check())
@@ -380,7 +380,7 @@ func (s *Server) handleTriggerSpeedtest(w http.ResponseWriter, r *http.Request) 
 		engine = body.Engine
 	}
 	if engine == "" {
-		engine = s.store.GetSetting("speedtest_default_engine", "ookla")
+		engine = s.store.GetSetting("speedtest_default_engine", "rotate")
 	}
 
 	go func(eng string) {
@@ -405,6 +405,7 @@ func (s *Server) handleTriggerSpeedtest(w http.ResponseWriter, r *http.Request) 
 
 func (s *Server) handleSpeedtestEngines(w http.ResponseWriter, r *http.Request) {
 	engines := []map[string]string{
+		{"id": "rotate", "name": "Rotacja (Ookla -> Cloudflare -> Fast.com)", "desc": "Każdy kolejny pomiar korzysta z innego dostawcy"},
 		{"id": "ookla", "name": "Ookla Speedtest", "desc": "Oficjalna sieć serwerów Ookla (domyślny dostawca pomiarów)"},
 		{"id": "cloudflare", "name": "Cloudflare Edge", "desc": "Globalna sieć brzegowa Anycast CDN (speed.cloudflare.com)"},
 		{"id": "fast", "name": "Netflix Fast.com", "desc": "Serwery streamingowe Netflix Open Connect CDN (OCA)"},

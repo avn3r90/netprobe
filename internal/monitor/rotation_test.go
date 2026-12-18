@@ -92,3 +92,14 @@ func TestAuditOverallStatusEvaluation(t *testing.T) {
 		t.Fatalf("Expected OPTYMALNE for healthy connection, got %s", status)
 	}
 }
+
+func TestSpeedtestEngineRotation(t *testing.T) {
+	e := &Engine{}
+	expected := []string{"ookla", "cloudflare", "fast", "ookla", "cloudflare"}
+	for i, want := range expected {
+		got := e.nextRotatingSpeedtestEngine()
+		if got != want {
+			t.Fatalf("rotation step %d: expected %s, got %s", i, want, got)
+		}
+	}
+}

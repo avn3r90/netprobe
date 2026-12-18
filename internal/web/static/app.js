@@ -1903,7 +1903,7 @@ function openSettingsModal(isFirstRun = false) {
     if (autoMtr) autoMtr.value = s.auto_mtr_mode || 'failed';
 
     const speedEngine = document.getElementById('setSpeedtestEngine');
-    if (speedEngine) speedEngine.value = s.speedtest_default_engine || 'ookla';
+    if (speedEngine) speedEngine.value = s.speedtest_default_engine || 'rotate';
 
     const tgEnabled = document.getElementById('setTrafficGuardEnabled');
     if (tgEnabled) tgEnabled.value = (s.traffic_guard_enabled !== '0' ? '1' : '0');
@@ -1996,7 +1996,7 @@ async function saveSettings(e) {
     ping_threshold_ms: document.getElementById('setPingThreshold').value,
     packet_loss_threshold_percent: document.getElementById('setLossThreshold').value,
     speed_threshold_percent: document.getElementById('setSpeedThreshold').value,
-    speedtest_default_engine: (document.getElementById('setSpeedtestEngine') ? document.getElementById('setSpeedtestEngine').value : 'ookla') || 'ookla',
+    speedtest_default_engine: (document.getElementById('setSpeedtestEngine') ? document.getElementById('setSpeedtestEngine').value : 'rotate') || 'rotate',
     outage_threshold_min: (document.getElementById('setOutageThresholdMin') ? document.getElementById('setOutageThresholdMin').value : '1') || '1',
     traffic_guard_enabled: (document.getElementById('setTrafficGuardEnabled') ? document.getElementById('setTrafficGuardEnabled').value : '1') || '1',
     traffic_guard_threshold_mbps: (document.getElementById('setTrafficGuardThreshold') ? document.getElementById('setTrafficGuardThreshold').value : '2.0') || '2.0',

@@ -3,6 +3,12 @@
 Wszystkie istotne zmiany w projekcie NetProbe są dokumentowane w tym pliku.
 Format bazuje na [Keep a Changelog](https://keepachangelog.com/pl/1.0.0/), a wersjonowanie na [Semantic Versioning](https://semver.org/).
 
+## [0.11.8] - 2026-12-18
+
+### Dodano
+- **Automatyczna rotacja silników Speedtest (`rotate`):** każdy kolejny pomiar w tle (oraz w audycie okresowym) przełącza się cyklicznie między **`ookla` → `cloudflare` → `fast`** (z zachowaniem fallbacku w razie błędu któregoś dostawcy).
+- Nowa opcja `🔄 Rotacja` dostępna zarówno jako domyślny silnik w Ustawieniach, jak i w szybkim selektorze na pasku topologii.
+
 ## [0.11.7] - 2026-12-18
 
 ### Naprawiono i ulepszono
