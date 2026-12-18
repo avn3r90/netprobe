@@ -1,12 +1,12 @@
-# NetProbe (`v0.11.6`)
+# NetProbe (`v0.11.7`)
 
 Samohostowana konsola telemetrii i diagnostyki sieciowej (NOC) w Go do ciągłego monitorowania opóźnień (ICMP Ping, SmokePing), stabilności (Jitter, Packet Loss, MOS), przepustowości (Ookla, Cloudflare, Fast.com), tras MTR oraz dostępności DNS/HTTP. Pełna historia zmian znajduje się w [`./CHANGELOG.md`](./CHANGELOG.md).
 
-## Ostatnie zmiany (`v0.11.6` – 2026-12-18)
+## Ostatnie zmiany (`v0.11.7` – 2026-12-18)
 
-- **Brak przetrzymywania buforów `speedtest-go`:** `SpeedtestRunner` i `BufferbloatRunner` tworzą świeżego klienta per pomiar i zamykają nieużywane połączenia (`CloseIdleConnections()`), dzięki czemu pamięć wraca po teście.
-- **Lepsze progi `Watchdog` & telemetria sterty Go:** `warningThreshold` ustawiony na `75%` (powrót poniżej `72%`), miękki `softTrimThreshold` na `45%`, a `/api/status` raportuje teraz `heap_alloc_mb`, `heap_inuse_mb`, `heap_released_mb` oraz `num_goroutine`.
-- **Większy limit serii `24H` (`GetPingSeries`):** zwiększono `LIMIT` z `1500` do `3000` bucketów dla wszystkich 7 celów równolegle.
+- **Walidacja Speedtestu (`0 Mbps`) i fallback:** odrzucanie wyników `<= 0.1 Mbps` w `Ookla` / `Cloudflare` (plus sprawdzanie `HTTP 200` i nagłówków w Cloudflare) z automatycznym przełączeniem na silnik zapasowy.
+- **Poprawa wykresu Multi-Ping (`24H`):** kluczowanie po pełnym timestampie i `spanGaps: false` eliminuje poziome proste linie przez całą dobę; dodano `1.1.1.1` do panelu **CELE POMIAROWE**.
+- **Spójny harmonogram:** Ping, DNS i HTTP próbkują wspólnie co wybrany interwał (domyślnie `3 min`), a Speedtest ma własny interwał w Ustawieniach (domyślnie `10 min`).
 
 ## Podgląd interfejsu
 

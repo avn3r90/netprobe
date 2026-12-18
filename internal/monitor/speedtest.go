@@ -182,6 +182,10 @@ func (r *SpeedtestRunner) runOokla(customServerID string) (*db.SpeedtestSample, 
 		Provider:       "ookla",
 	}
 
+	if sample.DownloadMbps <= 0.1 {
+		return nil, fmt.Errorf("ookla download returned %.2f Mbps", sample.DownloadMbps)
+	}
+
 	log.Printf("[SPEEDTEST] [Ookla] Result: Ping=%.1fms, Download=%.2f Mbps, Upload=%.2f Mbps",
 		sample.LatencyMs, sample.DownloadMbps, sample.UploadMbps)
 
@@ -275,8 +279,15 @@ func (r *SpeedtestRunner) runCloudflare() (*db.SpeedtestSample, error) {
 				if err != nil {
 					break
 				}
+				req.Header.Set("User-Agent", "Mozilla/5.0")
+				req.Header.Set("Referer", "https://speed.cloudflare.com/")
 				resp, err := r.httpClient.Do(req)
 				if err != nil {
+					break
+				}
+				if resp.StatusCode != http.StatusOK {
+					log.Printf("[SPEEDTEST] [Cloudflare] Download HTTP %d", resp.StatusCode)
+					_ = resp.Body.Close()
 					break
 				}
 				for {
@@ -296,6 +307,9 @@ func (r *SpeedtestRunner) runCloudflare() (*db.SpeedtestSample, error) {
 
 	dlTotal := dlBytes.Load()
 	dlMbps := (float64(dlTotal) * 8.0) / (dlDuration.Seconds() * 1000000.0)
+	if dlMbps <= 0.1 {
+		return nil, fmt.Errorf("cloudflare download returned %.2f Mbps (bytes=%d)", dlMbps, dlTotal)
+	}
 
 	// 3. Upload Test (2 concurrent streams, 5 seconds)
 	log.Println("[SPEEDTEST] [Cloudflare] Running upload test (multi-stream 5s)...")
@@ -319,8 +333,15 @@ func (r *SpeedtestRunner) runCloudflare() (*db.SpeedtestSample, error) {
 					break
 				}
 				req.Header.Set("Content-Type", "application/octet-stream")
+				req.Header.Set("User-Agent", "Mozilla/5.0")
+				req.Header.Set("Referer", "https://speed.cloudflare.com/")
 				resp, err := r.httpClient.Do(req)
 				if err != nil {
+					break
+				}
+				if resp.StatusCode != http.StatusOK {
+					log.Printf("[SPEEDTEST] [Cloudflare] Upload HTTP %d", resp.StatusCode)
+					_ = resp.Body.Close()
 					break
 				}
 				ulBytes.Add(int64(chunkSize))
@@ -489,6 +510,9 @@ func (r *SpeedtestRunner) runFastCom() (*db.SpeedtestSample, error) {
 
 	dlTotal := dlBytes.Load()
 	dlMbps := (float64(dlTotal) * 8.0) / (dlDuration.Seconds() * 1000000.0)
+	if dlMbps <= 0.1 {
+		return nil, fmt.Errorf("cloudflare download returned %.2f Mbps (bytes=%d)", dlMbps, dlTotal)
+	}
 
 	// 3. Upload Test: Netflix OCA is a video delivery CDN without generic upload endpoints.
 	// We run upload against Cloudflare edge to provide complete upstream telemetry.
@@ -512,8 +536,15 @@ func (r *SpeedtestRunner) runFastCom() (*db.SpeedtestSample, error) {
 					break
 				}
 				req.Header.Set("Content-Type", "application/octet-stream")
+				req.Header.Set("User-Agent", "Mozilla/5.0")
+				req.Header.Set("Referer", "https://speed.cloudflare.com/")
 				resp, err := r.httpClient.Do(req)
 				if err != nil {
+					break
+				}
+				if resp.StatusCode != http.StatusOK {
+					log.Printf("[SPEEDTEST] [Cloudflare] Upload HTTP %d", resp.StatusCode)
+					_ = resp.Body.Close()
 					break
 				}
 				ulBytes.Add(int64(chunkSize))

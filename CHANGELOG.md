@@ -3,6 +3,18 @@
 Wszystkie istotne zmiany w projekcie NetProbe są dokumentowane w tym pliku.
 Format bazuje na [Keep a Changelog](https://keepachangelog.com/pl/1.0.0/), a wersjonowanie na [Semantic Versioning](https://semver.org/).
 
+## [0.11.7] - 2026-12-18
+
+### Naprawiono i ulepszono
+- **Walidacja wyników Speedtestu (`0 Mbps`):**
+  - `runCloudflare()` wysyła teraz nagłówki `User-Agent`/`Referer`, sprawdza `HTTP 200` i odrzuca wynik `<= 0.1 Mbps` zamiast zapisywać fałszywe `0 Mbps`.
+  - `runOokla()` oraz `runSpeedtestWithFallback()` odrzucają pomiary `<= 0.1 Mbps`, automatycznie przełączając się na kolejny silnik w kaskadzie (`ookla → cloudflare → fast`).
+- **Wykres Multi-Ping 24H:** kluczowanie po pełnym znaczniku czasu `p.time` (koniec kolizji `HH:MM` z poprzedniego dnia) oraz `spanGaps: false` (koniec prostych linii przez cały wykres przy braku starszych próbek).
+- **Spójny harmonogram próbkowania (3 min) & Speedtest (10 min):**
+  - `runDNSLoop()` i `runHTTPLoop()` korzystają dynamicznie z wybranego interwału próbkowania (domyślnie `3 min` w dzień, `60s` w nocy).
+  - Dodano osobne, konfigurowalne w UI ustawienie **Cykliczny Speedtest w tle** (`speedtest_interval_min`, domyślnie `10 min`).
+- **Lista celów (`1.1.1.1`):** dodano `1.1.1.1` (Cloudflare DNS) do `/api/targets` oraz `1.1.1.1`/`9.9.9.9` do `vitalTargets`.
+
 ## [0.11.6] - 2026-12-18
 
 ### Naprawiono i ulepszono

@@ -290,12 +290,15 @@ func (e *Engine) runSpeedtestWithFallback(engine string) (*db.SpeedtestSample, e
 	var err error
 	for _, eng := range enginesToTry {
 		sample, err = e.speedTest.Run(eng, "")
-		if err == nil && sample != nil {
+		if err == nil && sample != nil && sample.DownloadMbps > 0.1 {
 			if eng != engine {
 				log.Printf("[SPEEDTEST] Silnik domyślny '%s' nie powiódł się, ale silnik zapasowy '%s' zakończył pomiar sukcesem (↓%.1f / ↑%.1f Mbps)",
 					engine, eng, sample.DownloadMbps, sample.UploadMbps)
 			}
 			return sample, nil
+		}
+		if err == nil && sample != nil {
+			err = fmt.Errorf("pomiar zwrócił %.2f Mbps download", sample.DownloadMbps)
 		}
 		log.Printf("[SPEEDTEST] Silnik '%s' zwrócił błąd: %v", eng, err)
 	}
