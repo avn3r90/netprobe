@@ -27,10 +27,10 @@ func Load() *Config {
 	routerIP := getEnv("ROUTER_IP", "")
 	mtrTarget := getEnv("MTR_TARGET", "8.8.8.8")
 
-	pingSec := getEnvInt("PING_INTERVAL_SEC", 10)
-	dnsSec := getEnvInt("DNS_INTERVAL_SEC", 60)
-	httpSec := getEnvInt("HTTP_INTERVAL_SEC", 60)
-	speedtestMin := getEnvInt("SPEEDTEST_INTERVAL_MIN", 240) // every 4 hours by default
+	pingSec := getEnvInt("PING_INTERVAL_SEC", 180)
+	dnsSec := getEnvInt("DNS_INTERVAL_SEC", 180)
+	httpSec := getEnvInt("HTTP_INTERVAL_SEC", 180)
+	speedtestMin := getEnvInt("SPEEDTEST_INTERVAL_MIN", 10) // every 10 minutes by default
 	auditMin := getEnvInt("AUDIT_INTERVAL_MIN", 15)          // every 15 minutes by default
 
 	autoMtr := getEnvBool("AUTO_MTR_ON_LOSS", true)

@@ -445,12 +445,12 @@ function initCharts() {
     data: {
       labels: [],
       datasets: [
-        { label: 'Router domowy', data: [], borderColor: '#10b981', backgroundColor: 'rgba(16, 185, 129, 0.05)', tension: 0.15, pointRadius: 0, pointHitRadius: 6, borderWidth: 2, spanGaps: true },
-        { label: 'Najbliższy węzeł', data: [], borderColor: '#38bdf8', backgroundColor: 'rgba(56, 189, 248, 0.05)', tension: 0.15, pointRadius: 0, pointHitRadius: 6, borderWidth: 2, spanGaps: true },
-        { label: 'Google (8.8.8.8)', data: [], borderColor: '#a855f7', backgroundColor: 'rgba(168, 85, 247, 0.05)', tension: 0.15, pointRadius: 0, pointHitRadius: 6, borderWidth: 2, spanGaps: true },
-        { label: 'Cloudflare (1.1.1.1)', data: [], borderColor: '#ec4899', backgroundColor: 'rgba(236, 72, 153, 0.05)', tension: 0.15, pointRadius: 0, pointHitRadius: 6, borderWidth: 2, spanGaps: true },
-        { label: 'Quad9 (9.9.9.9)', data: [], borderColor: '#2dd4bf', backgroundColor: 'rgba(45, 212, 191, 0.05)', tension: 0.15, pointRadius: 0, pointHitRadius: 6, borderWidth: 2, spanGaps: true },
-        { label: 'Własne cele', data: [], borderColor: '#f59e0b', backgroundColor: 'rgba(245, 158, 11, 0.05)', tension: 0.15, pointRadius: 0, pointHitRadius: 6, borderWidth: 1.5, borderDash: [3, 3], spanGaps: true }
+        { label: 'Router domowy', data: [], borderColor: '#10b981', backgroundColor: 'rgba(16, 185, 129, 0.05)', tension: 0.15, pointRadius: 0, pointHitRadius: 6, borderWidth: 2, spanGaps: false },
+        { label: 'Najbliższy węzeł', data: [], borderColor: '#38bdf8', backgroundColor: 'rgba(56, 189, 248, 0.05)', tension: 0.15, pointRadius: 0, pointHitRadius: 6, borderWidth: 2, spanGaps: false },
+        { label: 'Google (8.8.8.8)', data: [], borderColor: '#a855f7', backgroundColor: 'rgba(168, 85, 247, 0.05)', tension: 0.15, pointRadius: 0, pointHitRadius: 6, borderWidth: 2, spanGaps: false },
+        { label: 'Cloudflare (1.1.1.1)', data: [], borderColor: '#ec4899', backgroundColor: 'rgba(236, 72, 153, 0.05)', tension: 0.15, pointRadius: 0, pointHitRadius: 6, borderWidth: 2, spanGaps: false },
+        { label: 'Quad9 (9.9.9.9)', data: [], borderColor: '#2dd4bf', backgroundColor: 'rgba(45, 212, 191, 0.05)', tension: 0.15, pointRadius: 0, pointHitRadius: 6, borderWidth: 2, spanGaps: false },
+        { label: 'Własne cele', data: [], borderColor: '#f59e0b', backgroundColor: 'rgba(245, 158, 11, 0.05)', tension: 0.15, pointRadius: 0, pointHitRadius: 6, borderWidth: 1.5, borderDash: [3, 3], spanGaps: false }
       ]
     },
     options: {
@@ -1057,11 +1057,11 @@ async function fetchSeries() {
 function buildMultiPingSeries(points, pointRadiusOverride) {
   const timeMap = new Map();
   points.forEach(p => {
-    const t = formatTime(p.time);
-    if (!timeMap.has(t)) {
-      timeMap.set(t, { router: null, nearest: null, google: null, cf: null, quad9: null, custom: null });
+    const key = String(p.time || '');
+    if (!timeMap.has(key)) {
+      timeMap.set(key, { rawTime: p.time, router: null, nearest: null, google: null, cf: null, quad9: null, custom: null });
     }
-    const entry = timeMap.get(t);
+    const entry = timeMap.get(key);
     if (p.target_type === 'router') entry.router = p.avg_rtt;
     else if (p.target_type === 'nearest') entry.nearest = p.avg_rtt;
     else if (p.target_type === 'custom') entry.custom = p.avg_rtt;
@@ -1071,7 +1071,8 @@ function buildMultiPingSeries(points, pointRadiusOverride) {
     else if (p.target_type === 'dns' && entry.google === null) entry.google = p.avg_rtt;
   });
 
-  const labels = Array.from(timeMap.keys());
+  const keys = Array.from(timeMap.keys());
+  const labels = keys.map(k => formatTime(timeMap.get(k).rawTime));
   const routerData = [];
   const nearestData = [];
   const googleData = [];
@@ -1079,8 +1080,8 @@ function buildMultiPingSeries(points, pointRadiusOverride) {
   const quad9Data = [];
   const customData = [];
 
-  labels.forEach(t => {
-    const e = timeMap.get(t);
+  keys.forEach(k => {
+    const e = timeMap.get(k);
     routerData.push(e.router);
     nearestData.push(e.nearest);
     googleData.push(e.google);
@@ -1089,14 +1090,14 @@ function buildMultiPingSeries(points, pointRadiusOverride) {
     customData.push(e.custom);
   });
 
-  const r = pointRadiusOverride !== undefined ? pointRadiusOverride : (labels.length <= 3 ? 3 : 0);
+  const r = pointRadiusOverride !== undefined ? pointRadiusOverride : (labels.length <= 5 ? 3 : 0);
   const datasets = [
-    { label: 'Router domowy', data: routerData, borderColor: '#10b981', backgroundColor: 'rgba(16, 185, 129, 0.05)', tension: 0.15, pointRadius: r, pointHitRadius: 6, borderWidth: 2, spanGaps: true, fill: false },
-    { label: 'Najbliższy węzeł', data: nearestData, borderColor: '#38bdf8', backgroundColor: 'rgba(56, 189, 248, 0.05)', tension: 0.15, pointRadius: r, pointHitRadius: 6, borderWidth: 2, spanGaps: true, fill: false },
-    { label: 'Google (8.8.8.8)', data: googleData, borderColor: '#a855f7', backgroundColor: 'rgba(168, 85, 247, 0.05)', tension: 0.15, pointRadius: r, pointHitRadius: 6, borderWidth: 2, spanGaps: true, fill: false },
-    { label: 'Cloudflare (1.1.1.1)', data: cfData, borderColor: '#ec4899', backgroundColor: 'rgba(236, 72, 153, 0.05)', tension: 0.15, pointRadius: r, pointHitRadius: 6, borderWidth: 2, spanGaps: true, fill: false },
-    { label: 'Quad9 (9.9.9.9)', data: quad9Data, borderColor: '#2dd4bf', backgroundColor: 'rgba(45, 212, 191, 0.05)', tension: 0.15, pointRadius: r, pointHitRadius: 6, borderWidth: 2, spanGaps: true, fill: false },
-    { label: 'Własne cele', data: customData, borderColor: '#f59e0b', backgroundColor: 'rgba(245, 158, 11, 0.05)', tension: 0.15, pointRadius: r, pointHitRadius: 6, borderWidth: 1.5, borderDash: [3, 3], spanGaps: true, fill: false }
+    { label: 'Router domowy', data: routerData, borderColor: '#10b981', backgroundColor: 'rgba(16, 185, 129, 0.05)', tension: 0.15, pointRadius: r, pointHitRadius: 6, borderWidth: 2, spanGaps: false, fill: false },
+    { label: 'Najbliższy węzeł', data: nearestData, borderColor: '#38bdf8', backgroundColor: 'rgba(56, 189, 248, 0.05)', tension: 0.15, pointRadius: r, pointHitRadius: 6, borderWidth: 2, spanGaps: false, fill: false },
+    { label: 'Google (8.8.8.8)', data: googleData, borderColor: '#a855f7', backgroundColor: 'rgba(168, 85, 247, 0.05)', tension: 0.15, pointRadius: r, pointHitRadius: 6, borderWidth: 2, spanGaps: false, fill: false },
+    { label: 'Cloudflare (1.1.1.1)', data: cfData, borderColor: '#ec4899', backgroundColor: 'rgba(236, 72, 153, 0.05)', tension: 0.15, pointRadius: r, pointHitRadius: 6, borderWidth: 2, spanGaps: false, fill: false },
+    { label: 'Quad9 (9.9.9.9)', data: quad9Data, borderColor: '#2dd4bf', backgroundColor: 'rgba(45, 212, 191, 0.05)', tension: 0.15, pointRadius: r, pointHitRadius: 6, borderWidth: 2, spanGaps: false, fill: false },
+    { label: 'Własne cele', data: customData, borderColor: '#f59e0b', backgroundColor: 'rgba(245, 158, 11, 0.05)', tension: 0.15, pointRadius: r, pointHitRadius: 6, borderWidth: 1.5, borderDash: [3, 3], spanGaps: false, fill: false }
   ];
   return { labels, datasets };
 }
@@ -1877,6 +1878,8 @@ function openSettingsModal(isFirstRun = false) {
     document.getElementById('setPingInterval').value = s.ping_interval_sec || 180;
     const auditInt = document.getElementById('setAuditInterval');
     if (auditInt) auditInt.value = s.audit_interval_min || 15;
+    const speedInt = document.getElementById('setSpeedtestInterval');
+    if (speedInt) speedInt.value = s.speedtest_interval_min || '10';
     document.getElementById('setTestMode').value = s.test_mode || 'all';
 
     const nightCheck = document.getElementById('setNightEnabled');
@@ -1984,6 +1987,7 @@ async function saveSettings(e) {
     nominal_upload_mbps: document.getElementById('setNominalUp').value,
     ping_interval_sec: document.getElementById('setPingInterval').value,
     audit_interval_min: document.getElementById('setAuditInterval') ? document.getElementById('setAuditInterval').value : '15',
+    speedtest_interval_min: document.getElementById('setSpeedtestInterval') ? document.getElementById('setSpeedtestInterval').value : '10',
     night_sampling_enabled: document.getElementById('setNightEnabled').checked ? '1' : '0',
     night_start_hour: document.getElementById('setNightStartHour').value,
     night_end_hour: document.getElementById('setNightEndHour').value,

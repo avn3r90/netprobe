@@ -178,10 +178,7 @@ func (e *Engine) Start() {
 	go e.runGeoLoop()
 	go e.runCleanupLoop()
 	go e.runAuditLoop()
-
-	if e.cfg.SpeedtestInterval > 0 {
-		go e.runSpeedtestLoop()
-	}
+	go e.runSpeedtestLoop()
 }
 
 func (e *Engine) Stop() {
@@ -594,21 +591,24 @@ func (e *Engine) GetSamplingState() SamplingState {
 	}
 }
 
+func (e *Engine) currentSamplingSleep() time.Duration {
+	sampling := e.GetSamplingState()
+	d := time.Duration(sampling.CurrentIntervalSec) * time.Second
+	if d < 2*time.Second {
+		d = 5 * time.Second
+	}
+	return d
+}
+
 func (e *Engine) runPingLoop() {
 	// Initial immediate ping
 	e.executePingCycle()
 
 	for {
-		sampling := e.GetSamplingState()
-		sleepDuration := time.Duration(sampling.CurrentIntervalSec) * time.Second
-		if sleepDuration < 2*time.Second {
-			sleepDuration = 5 * time.Second
-		}
-
 		select {
 		case <-e.ctx.Done():
 			return
-		case <-time.After(sleepDuration):
+		case <-time.After(e.currentSamplingSleep()):
 			e.executePingCycle()
 		}
 	}
@@ -998,14 +998,11 @@ func (e *Engine) runDNSLoop() {
 	// Immediate initial probe at startup
 	go e.executeDNSCycle(dnsSem)
 
-	ticker := time.NewTicker(e.cfg.DNSInterval)
-	defer ticker.Stop()
-
 	for {
 		select {
 		case <-e.ctx.Done():
 			return
-		case <-ticker.C:
+		case <-time.After(e.currentSamplingSleep()):
 			e.executeDNSCycle(dnsSem)
 		}
 	}
@@ -1047,27 +1044,44 @@ func (e *Engine) runHTTPLoop() {
 	// Immediate initial probe at startup
 	go e.executeHTTPCycle(httpSem)
 
-	ticker := time.NewTicker(e.cfg.HTTPInterval)
-	defer ticker.Stop()
-
 	for {
 		select {
 		case <-e.ctx.Done():
 			return
-		case <-ticker.C:
+		case <-time.After(e.currentSamplingSleep()):
 			e.executeHTTPCycle(httpSem)
 		}
 	}
 }
 
+func (e *Engine) getSpeedtestInterval() time.Duration {
+	defaultMin := 10
+	if e.cfg.SpeedtestInterval > 0 {
+		defaultMin = int(e.cfg.SpeedtestInterval.Minutes())
+	}
+	if val := e.store.GetSetting("speedtest_interval_min", ""); val != "" {
+		if m, err := strconv.Atoi(val); err == nil {
+			if m <= 0 {
+				return 0
+			}
+			return time.Duration(m) * time.Minute
+		}
+	}
+	return time.Duration(defaultMin) * time.Minute
+}
+
 func (e *Engine) runSpeedtestLoop() {
-	// Startup verification: run an initial speedtest ~20s after boot if no sample exists in DB within SpeedtestInterval
+	// Startup verification: run an initial speedtest ~20s after boot if enabled and no sample exists in DB within interval
 	go func() {
 		select {
 		case <-e.ctx.Done():
 			return
 		case <-time.After(20 * time.Second):
-			summary, err := e.store.GetSummaryStats(time.Now().Add(-e.cfg.SpeedtestInterval))
+			interval := e.getSpeedtestInterval()
+			if interval <= 0 {
+				return
+			}
+			summary, err := e.store.GetSummaryStats(time.Now().Add(-interval))
 			if err == nil && summary.LatestSpeedtest == nil {
 				log.Println("[ENGINE] Brak próbek Speedtest w oknie interwału - uruchamianie początkowego testu przepustowości...")
 				defEngine := e.store.GetSetting("speedtest_default_engine", "ookla")
@@ -1078,14 +1092,20 @@ func (e *Engine) runSpeedtestLoop() {
 		}
 	}()
 
-	ticker := time.NewTicker(e.cfg.SpeedtestInterval)
-	defer ticker.Stop()
-
 	for {
+		interval := e.getSpeedtestInterval()
+		waitDur := interval
+		if waitDur <= 0 {
+			waitDur = 1 * time.Minute
+		}
+
 		select {
 		case <-e.ctx.Done():
 			return
-		case <-ticker.C:
+		case <-time.After(waitDur):
+			if interval <= 0 {
+				continue
+			}
 			if e.watchdog != nil && e.watchdog.IsHighPressure() {
 				log.Println("[ENGINE] Cykliczny Speedtest pominięty: system pod podwyższonym zużyciem RAM (load-shedding)")
 				continue

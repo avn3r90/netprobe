@@ -934,6 +934,19 @@
                 </select>
                 <span class="field-hint">Sekwencyjne wywoływanie każdego testu (Ping, DNS, Speedtest, Bufferbloat, MTR) i zapis do historii</span>
               </div>
+              <div class="field-box">
+                <label for="setSpeedtestInterval">Cykliczny Speedtest w tle:</label>
+                <select id="setSpeedtestInterval" class="ops-input mono">
+                  <option value="5">Co 5 minut</option>
+                  <option value="10" selected>Co 10 minut (Domyślne)</option>
+                  <option value="15">Co 15 minut</option>
+                  <option value="30">Co 30 minut</option>
+                  <option value="60">Co 1 godzinę</option>
+                  <option value="240">Co 4 godziny</option>
+                  <option value="0">Tylko na żądanie (ręcznie)</option>
+                </select>
+                <span class="field-hint">Osobny harmonogram pomiaru przepustowości (nie obciąża głównego próbkowania co 3 min)</span>
+              </div>
             </div>
 
             <!-- Sekcja wzmożonego próbkowania nocnego -->

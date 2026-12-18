@@ -771,7 +771,7 @@ func (s *Server) handleSaveSettings(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeJSON(w, http.StatusOK, map[string]string{
-		"message": "Ustawienia i progi SLA zapisane pomyślnie.",
+		"message": "Ustawienia i progi monitoringu zapisane pomyślnie.",
 	})
 }
 
