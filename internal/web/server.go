@@ -39,7 +39,7 @@ func NewServer(cfg *config.Config, store *db.Store, geoSvc *geo.Service, engine 
 		store:          store,
 		geoSvc:         geoSvc,
 		engine:         engine,
-		versionChecker: NewVersionChecker("0.11.8"),
+		versionChecker: NewVersionChecker("0.11.9"),
 		mux:            http.NewServeMux(),
 		startTime:      time.Now(),
 	}
@@ -250,7 +250,7 @@ func (s *Server) handleTestAlert(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleVersionCheck(w http.ResponseWriter, r *http.Request) {
 	if s.versionChecker == nil {
-		writeJSON(w, http.StatusOK, VersionCheckResult{CurrentVersion: "0.11.8"})
+		writeJSON(w, http.StatusOK, VersionCheckResult{CurrentVersion: "0.11.9"})
 		return
 	}
 	writeJSON(w, http.StatusOK, s.versionChecker.Check())

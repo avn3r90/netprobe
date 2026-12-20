@@ -199,6 +199,8 @@ type SummaryStats struct {
 	UptimePercent       float64            `json:"uptime_percent"`
 	LatestSpeedtest     *SpeedtestSample   `json:"latest_speedtest,omitempty"`
 	AvgDNSDurationMs    float64            `json:"avg_dns_duration_ms"`
+	LastPingAt          *time.Time         `json:"last_ping_at,omitempty"`
+	LastDNSAt           *time.Time         `json:"last_dns_at,omitempty"`
 	MOSScore            float64            `json:"mos_score"`
 	MOSQuality          string             `json:"mos_quality"`
 	MOSRating           float64            `json:"mos_rating"`
@@ -1064,8 +1066,22 @@ func (s *Store) GetSummaryStats(since time.Time) (SummaryStats, error) {
 		stats.LatestSpeedtest = &st
 	}
 
-	// DNS avg
+	// Latest Ping timestamp
+	var lastPingStr sql.NullString
+	if err := s.db.QueryRow(`SELECT MAX(timestamp) FROM ping_samples WHERE timestamp >= ?`, sinceStr).Scan(&lastPingStr); err == nil && lastPingStr.Valid {
+		if t, perr := time.Parse(time.RFC3339, lastPingStr.String); perr == nil {
+			stats.LastPingAt = &t
+		}
+	}
+
+	// DNS avg and latest timestamp
 	_ = s.db.QueryRow(`SELECT COALESCE(AVG(duration_ms), 0) FROM dns_samples WHERE timestamp >= ? AND success = 1`, sinceStr).Scan(&stats.AvgDNSDurationMs)
+	var lastDNSStr sql.NullString
+	if err := s.db.QueryRow(`SELECT MAX(timestamp) FROM dns_samples WHERE timestamp >= ? AND success = 1`, sinceStr).Scan(&lastDNSStr); err == nil && lastDNSStr.Valid {
+		if t, perr := time.Parse(time.RFC3339, lastDNSStr.String); perr == nil {
+			stats.LastDNSAt = &t
+		}
+	}
 
 	// Burst ratio (BurstR) from recent ping samples for ITU-T G.107 E-Model
 	stats.BurstRatio = 1.0

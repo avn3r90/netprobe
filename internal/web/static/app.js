@@ -785,6 +785,36 @@ async function fetchStatus() {
   }
 }
 
+function formatAgeInfo(tsStr) {
+  if (!tsStr) return null;
+  const d = new Date(tsStr);
+  if (Number.isNaN(d.getTime())) return null;
+  const diffSec = Math.max(0, Math.floor((Date.now() - d.getTime()) / 1000));
+  let label;
+  if (diffSec < 60) label = '<1 min temu';
+  else if (diffSec < 3600) label = `${Math.floor(diffSec / 60)} min temu`;
+  else if (diffSec < 86400) label = `${Math.floor(diffSec / 3600)} godz. temu`;
+  else label = `${Math.floor(diffSec / 86400)} d temu`;
+
+  const exact = d.toLocaleTimeString('pl-PL', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  return { label, exact };
+}
+
+function applyTileHintWithAge(hintId, cellId, baseText, tsStr) {
+  const hintEl = document.getElementById(hintId);
+  const cellEl = document.getElementById(cellId);
+  const age = formatAgeInfo(tsStr);
+  if (hintEl) {
+    hintEl.innerText = age ? (baseText ? `${baseText} • ${age.label}` : age.label) : baseText;
+  }
+  if (cellEl) {
+    if (!cellEl.dataset.baseTitle) cellEl.dataset.baseTitle = cellEl.title || '';
+    cellEl.title = age
+      ? `${cellEl.dataset.baseTitle}\nOstatni pomiar: ${age.exact} (${age.label})`
+      : cellEl.dataset.baseTitle;
+  }
+}
+
 // 2. Summary KPI Ribbon
 async function fetchSummary() {
   try {
@@ -793,25 +823,25 @@ async function fetchSummary() {
     const data = cachedSummary;
 
     document.getElementById('kpiAvgPing').innerText = `${data.avg_ping_ms.toFixed(1)} ms`;
-    document.getElementById('kpiPingDetail').innerText = `min: ${data.min_ping_ms.toFixed(1)} / max: ${data.max_ping_ms.toFixed(1)} ms`;
+    applyTileHintWithAge('kpiPingDetail', 'ribbonPingCell', `min: ${data.min_ping_ms.toFixed(1)} / max: ${data.max_ping_ms.toFixed(1)} ms`, data.last_ping_at);
     document.getElementById('kpiAvgJitter').innerText = `±${data.avg_jitter_ms.toFixed(1)} ms`;
+    applyTileHintWithAge('kpiJitterHint', 'ribbonJitterCell', 'Stabilność', data.last_ping_at);
     document.getElementById('kpiPacketLoss').innerText = `${data.avg_packet_loss.toFixed(2)}%`;
-    document.getElementById('kpiUptime').innerText = `Uptime: ${data.uptime_percent.toFixed(2)}% (${data.outage_incidents} awarii)`;
+    applyTileHintWithAge('kpiUptime', 'ribbonLossCell', `Uptime: ${data.uptime_percent.toFixed(2)}% (${data.outage_incidents} awarii)`, data.last_ping_at);
     if (data.avg_dns_duration_ms > 0) {
       document.getElementById('kpiDNS').innerText = `${data.avg_dns_duration_ms.toFixed(1)} ms`;
     } else {
       document.getElementById('kpiDNS').innerText = `-- ms`;
     }
+    applyTileHintWithAge('kpiDNSHint', 'ribbonDnsCell', 'Resolvery', data.last_dns_at);
 
     // MOS VoIP & Gaming Score (ITU-T G.107 with BurstR)
     if (data.mos_score !== undefined) {
       const mosEl = document.getElementById('kpiMos');
-      const mosQualEl = document.getElementById('kpiMosQuality');
       if (mosEl) mosEl.innerText = `${data.mos_score.toFixed(1)} / 4.5`;
-      if (mosQualEl) {
-        const burstNote = (data.burst_ratio && data.burst_ratio > 1.05) ? ` • BurstR: ${data.burst_ratio.toFixed(1)}x` : '';
-        mosQualEl.innerText = `Klasa: ${data.mos_quality || 'Obliczanie...'}${burstNote}`;
-      }
+      const rawQual = (data.mos_quality || 'Obliczanie...').replace(/\s*\([^)]*\)/g, '').trim();
+      const burstNote = (data.burst_ratio && data.burst_ratio > 1.05) ? ` • BurstR: ${data.burst_ratio.toFixed(1)}x` : '';
+      applyTileHintWithAge('kpiMosQuality', 'ribbonMosCell', `Klasa: ${rawQual}${burstNote}`, data.last_ping_at);
     }
 
     // Latest Bufferbloat Sample in KPI Ribbon
@@ -826,6 +856,9 @@ async function fetchSummary() {
       if (deltaEl) {
         deltaEl.innerText = `+${bb.download_delta.toFixed(1)} ms`;
       }
+      applyTileHintWithAge('kpiBufferbloatHint', 'ribbonBufferbloatCell', 'Under load', bb.timestamp);
+    } else {
+      applyTileHintWithAge('kpiBufferbloatHint', 'ribbonBufferbloatCell', 'Latency under load', null);
     }
 
     // Modal loss metrics sync
@@ -834,14 +867,18 @@ async function fetchSummary() {
     document.getElementById('modalLossIncidents').innerText = `${data.outage_incidents} zdarzeń`;
     document.getElementById('modalLossUptime').innerText = `${data.uptime_percent.toFixed(2)}%`;
 
+    const nomDown = (cachedSettings && cachedSettings.nominal_download_mbps) || 300;
+    const nomUp = (cachedSettings && cachedSettings.nominal_upload_mbps) || 50;
     if (data.latest_speedtest) {
       const st = data.latest_speedtest;
       document.getElementById('kpiSpeed').innerText = `↓${st.download_mbps.toFixed(0)} / ↑${st.upload_mbps.toFixed(0)} Mbps`;
+      applyTileHintWithAge('kpiSpeedDetail', 'ribbonSpeedCell', `Baza: ${nomDown} / ${nomUp} Mbps`, st.timestamp);
       const provUpper = (st.provider || 'ookla').toUpperCase();
       const badge = document.getElementById('speedEngineActiveBadge');
       if (badge) badge.innerText = `OSTATNI POMIAR: ${provUpper} (↓${st.download_mbps.toFixed(1)} / ↑${st.upload_mbps.toFixed(1)} Mbps)`;
     } else {
       document.getElementById('kpiSpeed').innerText = `↓-- / ↑--`;
+      applyTileHintWithAge('kpiSpeedDetail', 'ribbonSpeedCell', `Baza: ${nomDown} / ${nomUp} Mbps`, null);
     }
 
     updateRibbonHealth();
@@ -1799,7 +1836,8 @@ async function fetchSettings() {
     const nomDown = cachedSettings.nominal_download_mbps || 300;
     const nomUp = cachedSettings.nominal_upload_mbps || 50;
 
-    document.getElementById('kpiSpeedDetail').innerText = `Baza: ${nomDown} / ${nomUp} Mbps`;
+    const latestSpeedTs = (cachedSummary && cachedSummary.latest_speedtest) ? cachedSummary.latest_speedtest.timestamp : null;
+    applyTileHintWithAge('kpiSpeedDetail', 'ribbonSpeedCell', `Baza: ${nomDown} / ${nomUp} Mbps`, latestSpeedTs);
     document.getElementById('testModeBadge').innerText = (s.test_mode === 'selected' ? 'TYLKO WYBRANE' : 'WSZYSTKIE CELE');
 
     // Update Modal Speed elements
