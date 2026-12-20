@@ -4,8 +4,9 @@ Samohostowana konsola telemetrii i diagnostyki sieciowej (NOC) w Go do ciągłeg
 
 ## Ostatnie zmiany (`v0.11.9` – 2026-12-20)
 
-- **Czas ostatniego pomiaru na kafelkach KPI:** wszystkie 7 kafelków pokazuje teraz świeżość pomiaru (`X min temu` + dokładna godzina `HH:MM:SS` w tooltipie po najechaniu) dzięki nowym polom `last_ping_at` i `last_dns_at` w `/api/summary`.
+- **Czas ostatniego pomiaru na kafelkach KPI:** wszystkie 7 kafelków pokazuje teraz świeżość pomiaru (`⏱ X min temu`) w osobnej dolnej linii w kolorze statusu pomiaru (+ dokładna godzina `HH:MM:SS` w tooltipie).
 - **Czystszy kafelek `JAKOŚĆ MOS`:** usunięto nawias z opisu klasy na kafelku (`Klasa: KRYSTALICZNA`), wyrównując wysokość wszystkich kafelków.
+- **Tooltip per linia na wykresie Multi-Ping:** najechanie na wybraną linię pingu wyświetla etykietę i RTT wyłącznie tego celu (`mode: 'nearest'`).
 
 ## Podgląd interfejsu
 

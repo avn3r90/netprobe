@@ -6,11 +6,12 @@ Format bazuje na [Keep a Changelog](https://keepachangelog.com/pl/1.0.0/), a wer
 ## [0.11.9] - 2026-12-20
 
 ### Dodano
-- **Czas ostatniego pomiaru na wszystkich 7 kafelkach KPI:** każdy kafelek na górnym pasku wyświetla teraz czas relatywny (`<1 min temu`, `X min temu`, `X godz. temu`) oraz dokładną godzinę `HH:MM:SS` w tooltipie po najechaniu.
+- **Czas ostatniego pomiaru na wszystkich 7 kafelkach KPI:** każdy kafelek na górnym pasku wyświetla teraz czas relatywny (`⏱ <1 min temu`, `⏱ X min temu`, `⏱ X godz. temu`) w osobnej dolnej linii w kolorze statusu pomiaru, a w tooltipie po najechaniu dokładną godzinę `HH:MM:SS`.
 - **Backend (`/api/summary`):** dodano pola `last_ping_at` i `last_dns_at` do `SummaryStats`.
 
 ### Zmieniono
 - **Kafelek `JAKOŚĆ MOS`:** usunięto dopisek w nawiasie (np. `(Idealny VoIP/E-sport)`), aby wszystkie 7 kafelków miało spójną wysokość i miejsce na czas ostatniego pomiaru.
+- **Tooltip wykresu Multi-Ping:** przełączono interakcję z `mode: 'index'` na `mode: 'nearest'` (`axis: 'xy'`), dzięki czemu najechanie na konkretną linię pokazuje wyłącznie etykietę i RTT tego jednego celu.
 
 ## [0.11.8] - 2026-12-18
 

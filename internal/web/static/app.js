@@ -455,6 +455,20 @@ function initCharts() {
     },
     options: {
       ...chartOptionsBase,
+      interaction: {
+        mode: 'nearest',
+        axis: 'xy',
+        intersect: false,
+      },
+      plugins: {
+        ...chartOptionsBase.plugins,
+        tooltip: {
+          ...chartOptionsBase.plugins.tooltip,
+          callbacks: {
+            label: (ctx) => `${ctx.dataset.label}: ${ctx.parsed.y !== null ? ctx.parsed.y.toFixed(1) : '--'} ms`
+          }
+        }
+      },
       scales: {
         ...chartOptionsBase.scales,
         y: {
@@ -1133,12 +1147,12 @@ function buildMultiPingSeries(points, pointRadiusOverride) {
 
   const r = pointRadiusOverride !== undefined ? pointRadiusOverride : (labels.length <= 5 ? 3 : 0);
   const datasets = [
-    { label: 'Router domowy', data: routerData, borderColor: '#10b981', backgroundColor: 'rgba(16, 185, 129, 0.05)', tension: 0.15, pointRadius: r, pointHitRadius: 6, borderWidth: 2, spanGaps: false, fill: false },
-    { label: 'Najbliższy węzeł', data: nearestData, borderColor: '#38bdf8', backgroundColor: 'rgba(56, 189, 248, 0.05)', tension: 0.15, pointRadius: r, pointHitRadius: 6, borderWidth: 2, spanGaps: false, fill: false },
-    { label: 'Google (8.8.8.8)', data: googleData, borderColor: '#a855f7', backgroundColor: 'rgba(168, 85, 247, 0.05)', tension: 0.15, pointRadius: r, pointHitRadius: 6, borderWidth: 2, spanGaps: false, fill: false },
-    { label: 'Cloudflare (1.1.1.1)', data: cfData, borderColor: '#ec4899', backgroundColor: 'rgba(236, 72, 153, 0.05)', tension: 0.15, pointRadius: r, pointHitRadius: 6, borderWidth: 2, spanGaps: false, fill: false },
-    { label: 'Quad9 (9.9.9.9)', data: quad9Data, borderColor: '#2dd4bf', backgroundColor: 'rgba(45, 212, 191, 0.05)', tension: 0.15, pointRadius: r, pointHitRadius: 6, borderWidth: 2, spanGaps: false, fill: false },
-    { label: 'Własne cele', data: customData, borderColor: '#f59e0b', backgroundColor: 'rgba(245, 158, 11, 0.05)', tension: 0.15, pointRadius: r, pointHitRadius: 6, borderWidth: 1.5, borderDash: [3, 3], spanGaps: false, fill: false }
+    { label: 'Router domowy', data: routerData, borderColor: '#10b981', backgroundColor: 'rgba(16, 185, 129, 0.05)', tension: 0.15, pointRadius: r, pointHitRadius: 10, borderWidth: 2, spanGaps: false, fill: false },
+    { label: 'Najbliższy węzeł', data: nearestData, borderColor: '#38bdf8', backgroundColor: 'rgba(56, 189, 248, 0.05)', tension: 0.15, pointRadius: r, pointHitRadius: 10, borderWidth: 2, spanGaps: false, fill: false },
+    { label: 'Google (8.8.8.8)', data: googleData, borderColor: '#a855f7', backgroundColor: 'rgba(168, 85, 247, 0.05)', tension: 0.15, pointRadius: r, pointHitRadius: 10, borderWidth: 2, spanGaps: false, fill: false },
+    { label: 'Cloudflare (1.1.1.1)', data: cfData, borderColor: '#ec4899', backgroundColor: 'rgba(236, 72, 153, 0.05)', tension: 0.15, pointRadius: r, pointHitRadius: 10, borderWidth: 2, spanGaps: false, fill: false },
+    { label: 'Quad9 (9.9.9.9)', data: quad9Data, borderColor: '#2dd4bf', backgroundColor: 'rgba(45, 212, 191, 0.05)', tension: 0.15, pointRadius: r, pointHitRadius: 10, borderWidth: 2, spanGaps: false, fill: false },
+    { label: 'Własne cele', data: customData, borderColor: '#f59e0b', backgroundColor: 'rgba(245, 158, 11, 0.05)', tension: 0.15, pointRadius: r, pointHitRadius: 10, borderWidth: 1.5, borderDash: [3, 3], spanGaps: false, fill: false }
   ];
   return { labels, datasets };
 }
@@ -2154,10 +2168,12 @@ function updateModalPingView() {
     // Multi-Ping comparison across all target groups (including 1.1.1.1 & 9.9.9.9)
     points.forEach(p => { if (p.avg_rtt > 0) allValues.push(p.avg_rtt); });
     const built = buildMultiPingSeries(points, points.length <= 18 ? 3 : 1);
+    modalPingChart.options.interaction = { mode: 'nearest', axis: 'xy', intersect: false };
     modalPingChart.data.labels = built.labels;
     modalPingChart.data.datasets = built.datasets;
     modalPingChart.update();
   } else {
+    modalPingChart.options.interaction = { mode: 'index', intersect: false };
     // Dedicated SmokePing mode for single target (Mediana P50 + Chmura Min..P95..Max + Avg + Max Spike)
     const targetMap = new Map();
     points.forEach(p => {
