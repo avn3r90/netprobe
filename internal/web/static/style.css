@@ -4152,3 +4152,25 @@ html, body {
 :root[data-theme="high-contrast-light"] .proto-pill:hover strong {
   color: #ffffff !important;
 }
+
+/* KPI Tile Last-Measurement Age Line */
+.cell-age {
+  font-size: 0.62rem;
+  line-height: 1.2;
+  margin-top: auto;
+  padding-top: 4px;
+  color: var(--text-dim);
+  opacity: 0.85;
+}
+
+.ribbon-cell.kpi-good .cell-age {
+  color: var(--accent-emerald);
+}
+
+.ribbon-cell.kpi-warn .cell-age {
+  color: var(--accent-amber);
+}
+
+.ribbon-cell.kpi-bad .cell-age {
+  color: var(--accent-crimson);
+}

@@ -208,31 +208,37 @@
           <span class="cell-label">ŚR. OPÓŹNIENIE</span>
           <span class="cell-num mono" id="kpiAvgPing">-- ms</span>
           <span class="cell-hint mono" id="kpiPingDetail">min: - / max: -</span>
+          <span class="cell-age mono" id="kpiPingAge">--</span>
         </div>
         <div class="ribbon-cell clickable-cell" id="ribbonJitterCell" title="Kliknij, aby otworzyć analitykę fluktuacji i zmienności pingu (Jitter)">
           <span class="cell-label">JITTER (ZMIENNOŚĆ)</span>
           <span class="cell-num mono" id="kpiAvgJitter">±-- ms</span>
           <span class="cell-hint" id="kpiJitterHint">Stabilność pakietów</span>
+          <span class="cell-age mono" id="kpiJitterAge">--</span>
         </div>
         <div class="ribbon-cell clickable-cell" id="ribbonLossCell" title="Kliknij, aby otworzyć historię utraty pakietów, wskaźnik uptime i listę awarii">
           <span class="cell-label">UTRATA PAKIETÓW</span>
           <span class="cell-num mono" id="kpiPacketLoss">0.00%</span>
           <span class="cell-hint" id="kpiUptime">Uptime: 100%</span>
+          <span class="cell-age mono" id="kpiLossAge">--</span>
         </div>
         <div class="ribbon-cell clickable-cell" id="ribbonSpeedCell" title="Kliknij, aby otworzyć historię pomiarów prędkości i kalkulator transferów">
           <span class="cell-label">PRZEPUSTOWOŚĆ</span>
           <span class="cell-num mono" id="kpiSpeed">↓-- / ↑--</span>
           <span class="cell-hint" id="kpiSpeedDetail">Baza: 300 / 50 Mbps</span>
+          <span class="cell-age mono" id="kpiSpeedAge">--</span>
         </div>
         <div class="ribbon-cell clickable-cell" id="ribbonDnsCell" title="Kliknij, aby otworzyć ranking i benchmark resolverów DNS (System vs Cloudflare vs Google vs Quad9)">
           <span class="cell-label">RESOLV DNS ⚡</span>
           <span class="cell-num mono" id="kpiDNS">-- ms</span>
           <span class="cell-hint" id="kpiDNSHint">Porównaj resolvery</span>
+          <span class="cell-age mono" id="kpiDnsAge">--</span>
         </div>
         <div class="ribbon-cell clickable-cell" id="ribbonMosCell" title="Kliknij, aby otworzyć analitykę jakości głosu i gamingu MOS (ITU-T G.107)">
           <span class="cell-label">JAKOŚĆ MOS (VOIP/GRY)</span>
           <span class="cell-num mono" id="kpiMos">-- / 4.5</span>
           <span class="cell-hint" id="kpiMosQuality">Klasa: Obliczanie...</span>
+          <span class="cell-age mono" id="kpiMosAge">--</span>
         </div>
         <div class="ribbon-cell clickable-cell" id="ribbonBufferbloatCell" title="Kliknij, aby wyświetlić szczegóły testu opóźnienia pod obciążeniem (Bufferbloat)">
           <span class="cell-label">BUFFERBLOAT GRADE</span>
@@ -241,6 +247,7 @@
             <span class="cell-num mono" id="kpiBufferbloatDelta">+-- ms</span>
           </div>
           <span class="cell-hint" id="kpiBufferbloatHint">Latency under load</span>
+          <span class="cell-age mono" id="kpiBufferbloatAge">--</span>
         </div>
       </div>
 
