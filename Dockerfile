@@ -37,13 +37,13 @@ RUN mkdir -p /data
 # Default environment variables
 ENV PORT=44555 \
     DATA_DIR=/data \
-    GOMEMLIMIT=800MiB \
-    GOGC=100 \
+    GOMEMLIMIT=512MiB \
+    GOGC=50 \
     ROUTER_IP="" \
-    PING_INTERVAL_SEC=10 \
-    DNS_INTERVAL_SEC=60 \
-    HTTP_INTERVAL_SEC=60 \
-    SPEEDTEST_INTERVAL_MIN=240 \
+    PING_INTERVAL_SEC=180 \
+    DNS_INTERVAL_SEC=180 \
+    HTTP_INTERVAL_SEC=180 \
+    SPEEDTEST_INTERVAL_MIN=10 \
     AUTO_MTR_ON_LOSS=true \
     TZ=Europe/Warsaw
 

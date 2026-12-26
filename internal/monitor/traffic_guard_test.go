@@ -25,15 +25,45 @@ func TestGetSystemNetworkBytes(t *testing.T) {
 }
 
 func TestCheckTrafficSilenceWarnMode(t *testing.T) {
-	// With threshold 1000 Mbps, it should always pass as CLEAR
-	res, err := CheckTrafficSilence(1000.0, "warn", 1)
+	// Deterministic CLEAR case: 1,000 bytes over 10ms = 0.8 Mbps < 2.0 Mbps
+	calls := 0
+	clearReader := func() (uint64, error) {
+		calls++
+		if calls == 1 {
+			return 100_000, nil
+		}
+		return 101_000, nil
+	}
+
+	res, err := checkTrafficSilenceWithReader(2.0, "warn", 1, 10*time.Millisecond, clearReader)
 	if err != nil {
-		t.Fatalf("CheckTrafficSilence failed: %v", err)
+		t.Fatalf("checkTrafficSilenceWithReader failed: %v", err)
 	}
 	if !res.Passed {
 		t.Errorf("expected passed to be true")
 	}
 	if res.Status != "CLEAR" {
 		t.Errorf("expected CLEAR status, got %s", res.Status)
+	}
+
+	// Deterministic BUSY in warn mode: 100,000 bytes over 10ms = 80 Mbps > 2.0 Mbps
+	busyCalls := 0
+	busyReader := func() (uint64, error) {
+		busyCalls++
+		if busyCalls == 1 {
+			return 100_000, nil
+		}
+		return 200_000, nil
+	}
+
+	busyRes, err := checkTrafficSilenceWithReader(2.0, "warn", 1, 10*time.Millisecond, busyReader)
+	if err != nil {
+		t.Fatalf("checkTrafficSilenceWithReader (busy/warn) failed: %v", err)
+	}
+	if !busyRes.Passed {
+		t.Errorf("expected passed to be true in warn mode")
+	}
+	if busyRes.Status != "BUSY" {
+		t.Errorf("expected BUSY status, got %s", busyRes.Status)
 	}
 }

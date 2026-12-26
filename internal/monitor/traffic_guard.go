@@ -18,6 +18,10 @@ type TrafficGuardResult struct {
 // CheckTrafficSilence samples the network interface for sampleWindow.
 // If traffic is above thresholdMbps, it can retry up to maxRetries times.
 func CheckTrafficSilence(thresholdMbps float64, mode string, maxRetries int) (*TrafficGuardResult, error) {
+	return checkTrafficSilenceWithReader(thresholdMbps, mode, maxRetries, 1200*time.Millisecond, getSystemNetworkBytes)
+}
+
+func checkTrafficSilenceWithReader(thresholdMbps float64, mode string, maxRetries int, sampleWindow time.Duration, readBytes func() (uint64, error)) (*TrafficGuardResult, error) {
 	if thresholdMbps <= 0 {
 		thresholdMbps = 2.0
 	}
@@ -27,12 +31,13 @@ func CheckTrafficSilence(thresholdMbps float64, mode string, maxRetries int) (*T
 	if maxRetries <= 0 {
 		maxRetries = 2
 	}
-
-	sampleWindow := 1200 * time.Millisecond
+	if sampleWindow <= 0 {
+		sampleWindow = 1200 * time.Millisecond
+	}
 
 	var lastMbps float64
 	for attempt := 1; attempt <= maxRetries; attempt++ {
-		startBytes, err := getSystemNetworkBytes()
+		startBytes, err := readBytes()
 		if err != nil {
 			log.Printf("[TRAFFIC-GUARD] Warning: could not read system network bytes: %v", err)
 			return &TrafficGuardResult{
@@ -47,7 +52,7 @@ func CheckTrafficSilence(thresholdMbps float64, mode string, maxRetries int) (*T
 
 		time.Sleep(sampleWindow)
 
-		endBytes, err := getSystemNetworkBytes()
+		endBytes, err := readBytes()
 		if err != nil {
 			return &TrafficGuardResult{
 				Status:        "CLEAR",

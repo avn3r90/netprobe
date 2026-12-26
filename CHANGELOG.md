@@ -3,6 +3,13 @@
 Wszystkie istotne zmiany w projekcie NetProbe są dokumentowane w tym pliku.
 Format bazuje na [Keep a Changelog](https://keepachangelog.com/pl/1.0.0/), a wersjonowanie na [Semantic Versioning](https://semver.org/).
 
+## [0.11.10] - 2026-12-26
+
+### Naprawiono i ulepszono
+- **Jedno źródło prawdy dla wersji (`config.Version`):** przeniesiono stałą wersji do `internal/config/config.go` (`0.11.10`) i usunięto zahardkodowane `"0.8.0"` w endpointach `/api/status`, `/api/health` i `/health` (`internal/web/server.go`).
+- **Spójne domyślne zmienne środowiskowe:** wyrównano wartości domyślne w `Dockerfile` i `README.md` do `internal/config/config.go` i `docker-compose.yml` (`PING_INTERVAL_SEC=180`, `DNS_INTERVAL_SEC=180`, `HTTP_INTERVAL_SEC=180`, `SPEEDTEST_INTERVAL_MIN=10`, `GOMEMLIMIT=512MiB`, `GOGC=50`).
+- **Deterministyczny test `Traffic Guard`:** wydzielono `checkTrafficSilenceWithReader` w `internal/monitor/traffic_guard.go`, dzięki czemu `TestCheckTrafficSilenceWarnMode` testuje warianty `CLEAR` i `BUSY` (`warn`) w sposób powtarzalny niezależnie od ruchu sieciowego na hoście.
+
 ## [0.11.9] - 2026-12-20
 
 ### Dodano

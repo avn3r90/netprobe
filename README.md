@@ -1,12 +1,12 @@
-# NetProbe (`v0.11.9`)
+# NetProbe (`v0.11.10`)
 
 Samohostowana konsola telemetrii i diagnostyki sieciowej (NOC) w Go do ciągłego monitorowania opóźnień (ICMP Ping, SmokePing), stabilności (Jitter, Packet Loss, MOS), przepustowości (Ookla, Cloudflare, Fast.com), tras MTR oraz dostępności DNS/HTTP. Pełna historia zmian znajduje się w [`./CHANGELOG.md`](./CHANGELOG.md).
 
-## Ostatnie zmiany (`v0.11.9` – 2026-12-20)
+## Ostatnie zmiany (`v0.11.10` – 2026-12-26)
 
-- **Czas ostatniego pomiaru na kafelkach KPI:** wszystkie 7 kafelków pokazuje teraz świeżość pomiaru (`⏱ X min temu`) w osobnej dolnej linii w kolorze statusu pomiaru (+ dokładna godzina `HH:MM:SS` w tooltipie).
-- **Czystszy kafelek `JAKOŚĆ MOS`:** usunięto nawias z opisu klasy na kafelku (`Klasa: KRYSTALICZNA`), wyrównując wysokość wszystkich kafelków.
-- **Tooltip per linia na wykresie Multi-Ping:** najechanie na wybraną linię pingu wyświetla etykietę i RTT wyłącznie tego celu (`mode: 'nearest'`).
+- **Ujednolicona wersja aplikacji (`config.Version`):** usunięto zahardkodowane `"0.8.0"` w `/api/status` oraz `/api/health` / `/health` — wszystkie endpointy i wersja UI korzystają z jednego źródła prawdy (`0.11.10`).
+- **Spójne domyślne zmienne środowiskowe:** wyrównano `Dockerfile` oraz tabelę w `README.md` do wartości z `config.go` i `docker-compose.yml` (`180s` dla Ping/DNS/HTTP, `10m` dla Speedtestu, `GOMEMLIMIT=512MiB`, `GOGC=50`).
+- **Deterministyczny test `Traffic Guard`:** wydzielono wstrzykiwalny reader liczników sieciowych w `checkTrafficSilenceWithReader`, dzięki czemu `TestCheckTrafficSilenceWarnMode` nie zależy od bieżącego ruchu na interfejsach hosta.
 
 ## Podgląd interfejsu
 
@@ -51,7 +51,7 @@ Wymagania: Linux (x86_64 lub ARM, np. Raspberry Pi / VPS / homelab) z zainstalow
 - **Diagnostyka sieciowa**: `pro-bing` (ICMP), `showwin/speedtest-go` (Ookla) + natywne testy Cloudflare Edge / Netflix Fast.com, systemowe `mtr` / `traceroute`, `Traffic Guard` (`/proc/net/dev` na Linuxie / `GetIfTable2Ex` na Windows)
 - **Raporty PDF**: `jung-kurt/gofpdf` (eksport pełnych audytów technicznych 3x, historii 14-dniowej oraz rejestrów zdarzeń)
 - **Frontend**: Vanilla JS + CSS + `Chart.js` (tryb Multi-Ping oraz SmokePing z heatmapą rozkładu opóźnień)
-- **Docker**: wieloetapowy build statycznej binarki (`CGO_ENABLED=0`) na bazie `alpine:latest` z limitami zasobów (`mem_limit: 1g`, `GOMEMLIMIT=800MiB`, `pids_limit: 100`) i wątkiem nadzorczym cgroups Watchdog
+- **Docker**: wieloetapowy build statycznej binarki (`CGO_ENABLED=0`) na bazie `alpine:latest` z limitami zasobów (`mem_limit: 1g`, `GOMEMLIMIT=512MiB`, `pids_limit: 100`) i wątkiem nadzorczym cgroups Watchdog
 
 ## Struktura projektu
 
@@ -113,13 +113,13 @@ sudo ./netprobe
 | `PORT` | `44555` | Port nasłuchiwania HTTP panelu i API |
 | `DATA_DIR` | `./data` (`/data` w Dockerze) | Katalog przechowujący bazę danych SQLite |
 | `ROUTER_IP` | *(puste)* (`192.168.50.1` w compose) | Adres IP lokalnego routera / bramy |
-| `PING_INTERVAL_SEC` | `10` | Bazowy interwał próbkowania ICMP (w sekundach) |
-| `DNS_INTERVAL_SEC` | `60` | Interwał testów resolverów DNS (w sekundach) |
-| `HTTP_INTERVAL_SEC` | `60` | Interwał testów dostępności HTTP/HTTPS (w sekundach) |
-| `SPEEDTEST_INTERVAL_MIN` | `240` | Interwał automatycznego Speedtestu w minutach (`0` = tylko na żądanie) |
+| `PING_INTERVAL_SEC` | `180` | Bazowy interwał próbkowania ICMP (w sekundach) |
+| `DNS_INTERVAL_SEC` | `180` | Interwał testów resolverów DNS (w sekundach) |
+| `HTTP_INTERVAL_SEC` | `180` | Interwał testów dostępności HTTP/HTTPS (w sekundach) |
+| `SPEEDTEST_INTERVAL_MIN` | `10` | Interwał automatycznego Speedtestu w minutach (`0` = tylko na żądanie) |
 | `AUTO_MTR_ON_LOSS` | `true` | Automatyczne uruchomienie diagnostyki MTR przy wykryciu strat pakietów |
 | `MTR_TARGET` | `8.8.8.8` | Domyślny cel diagnostyki MTR |
 | `ADDITIONAL_TARGETS` | `8.8.8.8,9.9.9.9,...` | Lista domyślnych zewnętrznych celów referencyjnych |
-| `GOMEMLIMIT` | `800MiB` | Wewnętrzny limit pamięci runtime Go (poniżej limitu kontenera) |
-| `GOGC` | `100` | Agresywność odśmiecacza pamięci Go |
+| `GOMEMLIMIT` | `512MiB` | Wewnętrzny limit pamięci runtime Go (poniżej limitu kontenera) |
+| `GOGC` | `50` | Agresywność odśmiecacza pamięci Go |
 | `TZ` | `Europe/Warsaw` | Strefa czasowa dla wykresów, logów i raportów PDF |

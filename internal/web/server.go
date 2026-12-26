@@ -39,7 +39,7 @@ func NewServer(cfg *config.Config, store *db.Store, geoSvc *geo.Service, engine 
 		store:          store,
 		geoSvc:         geoSvc,
 		engine:         engine,
-		versionChecker: NewVersionChecker("0.11.9"),
+		versionChecker: NewVersionChecker(config.Version),
 		mux:            http.NewServeMux(),
 		startTime:      time.Now(),
 	}
@@ -139,7 +139,7 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 	}
 
 	statusData := map[string]interface{}{
-		"version":             "0.8.0",
+		"version":             config.Version,
 		"status":              status,
 		"active_incident":     activeInc,
 		"geo":                 geoInfo,
@@ -250,7 +250,7 @@ func (s *Server) handleTestAlert(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleVersionCheck(w http.ResponseWriter, r *http.Request) {
 	if s.versionChecker == nil {
-		writeJSON(w, http.StatusOK, VersionCheckResult{CurrentVersion: "0.11.9"})
+		writeJSON(w, http.StatusOK, VersionCheckResult{CurrentVersion: config.Version})
 		return
 	}
 	writeJSON(w, http.StatusOK, s.versionChecker.Check())
@@ -837,7 +837,7 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, statusCode, map[string]interface{}{
 		"status":         statusStr,
 		"database":       dbStatus,
-		"version":        "0.8.0",
+		"version":        config.Version,
 		"uptime_seconds": uptimeSec,
 		"timestamp":      time.Now().Format(time.RFC3339),
 	})
