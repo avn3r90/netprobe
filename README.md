@@ -1,12 +1,11 @@
-# NetProbe (`v0.11.10`)
+# NetProbe (`v0.11.11`)
 
 Samohostowana konsola telemetrii i diagnostyki sieciowej (NOC) w Go do ciągłego monitorowania opóźnień (ICMP Ping, SmokePing), stabilności (Jitter, Packet Loss, MOS), przepustowości (Ookla, Cloudflare, Fast.com), tras MTR oraz dostępności DNS/HTTP. Pełna historia zmian znajduje się w [`./CHANGELOG.md`](./CHANGELOG.md).
 
-## Ostatnie zmiany (`v0.11.10` – 2026-12-26)
+## Ostatnie zmiany (`v0.11.11` – 2026-12-30)
 
-- **Ujednolicona wersja aplikacji (`config.Version`):** usunięto zahardkodowane `"0.8.0"` w `/api/status` oraz `/api/health` / `/health` — wszystkie endpointy i wersja UI korzystają z jednego źródła prawdy (`0.11.10`).
-- **Spójne domyślne zmienne środowiskowe:** wyrównano `Dockerfile` oraz tabelę w `README.md` do wartości z `config.go` i `docker-compose.yml` (`180s` dla Ping/DNS/HTTP, `10m` dla Speedtestu, `GOMEMLIMIT=512MiB`, `GOGC=50`).
-- **Deterministyczny test `Traffic Guard`:** wydzielono wstrzykiwalny reader liczników sieciowych w `checkTrafficSilenceWithReader`, dzięki czemu `TestCheckTrafficSilenceWarnMode` nie zależy od bieżącego ruchu na interfejsach hosta.
+- **Naprawiony wyciek slotów PID w cgroup v2 (`mtr` → `traceroute`):** na Linuxie domyślnym backendem diagnostyki tras jest teraz `traceroute` (z pełnym obliczaniem `StDev` i logowaniem `stderr`), aby uniknąć wycieku `+1 PID` per wywołanie `mtr`/`mtr-packet` obserwowanego na jądrze `7.3.9-0-lts`. Poprzednie zachowanie można wymusić przez `MTR_BACKEND=mtr`.
+- **Utwardzony `docker-compose.yml` i `Dockerfile`:** dodano `init: true` (właściwy PID 1 / reaper procesów), przełączono `healthcheck` na exec-form `["CMD", "curl", "-fsS", "http://127.0.0.1:44555/api/health"]` (bez zbędnego forka `sh`) oraz zwiększono `pids_limit` ze `100` do `256`.
 
 ## Podgląd interfejsu
 
@@ -51,7 +50,7 @@ Wymagania: Linux (x86_64 lub ARM, np. Raspberry Pi / VPS / homelab) z zainstalow
 - **Diagnostyka sieciowa**: `pro-bing` (ICMP), `showwin/speedtest-go` (Ookla) + natywne testy Cloudflare Edge / Netflix Fast.com, systemowe `mtr` / `traceroute`, `Traffic Guard` (`/proc/net/dev` na Linuxie / `GetIfTable2Ex` na Windows)
 - **Raporty PDF**: `jung-kurt/gofpdf` (eksport pełnych audytów technicznych 3x, historii 14-dniowej oraz rejestrów zdarzeń)
 - **Frontend**: Vanilla JS + CSS + `Chart.js` (tryb Multi-Ping oraz SmokePing z heatmapą rozkładu opóźnień)
-- **Docker**: wieloetapowy build statycznej binarki (`CGO_ENABLED=0`) na bazie `alpine:latest` z limitami zasobów (`mem_limit: 1g`, `GOMEMLIMIT=512MiB`, `pids_limit: 100`) i wątkiem nadzorczym cgroups Watchdog
+- **Docker**: wieloetapowy build statycznej binarki (`CGO_ENABLED=0`) na bazie `alpine:latest` z limitami zasobów (`mem_limit: 1g`, `GOMEMLIMIT=512MiB`, `pids_limit: 256`) i wątkiem nadzorczym cgroups Watchdog
 
 ## Struktura projektu
 
@@ -119,6 +118,7 @@ sudo ./netprobe
 | `SPEEDTEST_INTERVAL_MIN` | `10` | Interwał automatycznego Speedtestu w minutach (`0` = tylko na żądanie) |
 | `AUTO_MTR_ON_LOSS` | `true` | Automatyczne uruchomienie diagnostyki MTR przy wykryciu strat pakietów |
 | `MTR_TARGET` | `8.8.8.8` | Domyślny cel diagnostyki MTR |
+| `MTR_BACKEND` | `traceroute` | Backend diagnostyki tras na Linuxie (`traceroute` lub `mtr`) |
 | `ADDITIONAL_TARGETS` | `8.8.8.8,9.9.9.9,...` | Lista domyślnych zewnętrznych celów referencyjnych |
 | `GOMEMLIMIT` | `512MiB` | Wewnętrzny limit pamięci runtime Go (poniżej limitu kontenera) |
 | `GOGC` | `50` | Agresywność odśmiecacza pamięci Go |

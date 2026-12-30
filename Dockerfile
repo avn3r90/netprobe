@@ -51,8 +51,8 @@ EXPOSE 44555
 
 VOLUME ["/data"]
 
-# Docker Healthcheck verifying web server and database health
+# Docker Healthcheck verifying web server and database health (exec form avoids spawning sh)
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
-    CMD curl -f http://127.0.0.1:44555/api/health || exit 1
+    CMD ["curl", "-fsS", "http://127.0.0.1:44555/api/health"]
 
 ENTRYPOINT ["/app/netprobe"]

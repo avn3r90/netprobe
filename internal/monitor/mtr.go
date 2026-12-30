@@ -1,10 +1,13 @@
 package monitor
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
 	"log"
+	"math"
+	"os"
 	"os/exec"
 	"regexp"
 	"runtime"
@@ -37,10 +40,17 @@ func (s *MTRService) RunMTR(target string, triggerReason string) (*db.MTRRun, er
 	var err error
 
 	if runtime.GOOS == "linux" {
-		// Try mtr with json output
-		hops, err = s.runLinuxMTR(ctx, target)
-		if err != nil || len(hops) == 0 {
-			log.Printf("[MTR] mtr json failed, trying traceroute: %v", err)
+		// Default to traceroute on Linux to avoid a cgroup v2 pids.current leak
+		// observed with Alpine's mtr/mtr-packet on kernels such as 7.3.9-0-lts.
+		// Users can explicitly opt in to mtr via MTR_BACKEND=mtr.
+		backend := strings.ToLower(strings.TrimSpace(os.Getenv("MTR_BACKEND")))
+		if backend == "mtr" {
+			hops, err = s.runLinuxMTR(ctx, target)
+			if err != nil || len(hops) == 0 {
+				log.Printf("[MTR] mtr json failed, trying traceroute: %v", err)
+				hops, err = s.runLinuxTraceroute(ctx, target)
+			}
+		} else {
 			hops, err = s.runLinuxTraceroute(ctx, target)
 		}
 	} else if runtime.GOOS == "windows" {
@@ -80,9 +90,23 @@ type mtrJSONReport struct {
 	} `json:"report"`
 }
 
+func runCommandOutput(ctx context.Context, name string, args ...string) ([]byte, error) {
+	cmd := exec.CommandContext(ctx, name, args...)
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err != nil {
+		errMsg := strings.TrimSpace(stderr.String())
+		if errMsg != "" {
+			return nil, fmt.Errorf("%w: %s", err, errMsg)
+		}
+		return nil, err
+	}
+	return stdout.Bytes(), nil
+}
+
 func (s *MTRService) runLinuxMTR(ctx context.Context, target string) ([]db.MTRHop, error) {
-	cmd := exec.CommandContext(ctx, "mtr", "--report", "--report-cycles", "3", "--json", target)
-	out, err := cmd.Output()
+	out, err := runCommandOutput(ctx, "mtr", "--report", "--report-cycles", "3", "--json", target)
 	if err != nil {
 		return nil, err
 	}
@@ -119,8 +143,7 @@ func (s *MTRService) runLinuxMTR(ctx context.Context, target string) ([]db.MTRHo
 }
 
 func (s *MTRService) runLinuxTraceroute(ctx context.Context, target string) ([]db.MTRHop, error) {
-	cmd := exec.CommandContext(ctx, "traceroute", "-n", "-w", "1", "-q", "3", target)
-	out, err := cmd.Output()
+	out, err := runCommandOutput(ctx, "traceroute", "-n", "-w", "1", "-q", "3", target)
 	if err != nil {
 		return nil, err
 	}
@@ -216,13 +239,14 @@ func (s *MTRService) parseTracerouteOutput(out string) []db.MTRHop {
 
 			tMatches := timeRegex.FindAllStringSubmatch(rest, -1)
 			var total float64
-			var count int
+			var rtts []float64
 			var minRtt = 999999.0
 			var maxRtt = 0.0
 
 			for _, tm := range tMatches {
 				if len(tm) > 1 {
 					v, _ := strconv.ParseFloat(tm[1], 64)
+					rtts = append(rtts, v)
 					total += v
 					if v < minRtt {
 						minRtt = v
@@ -230,14 +254,23 @@ func (s *MTRService) parseTracerouteOutput(out string) []db.MTRHop {
 					if v > maxRtt {
 						maxRtt = v
 					}
-					count++
 				}
 			}
 
+			count := len(rtts)
 			avg := 0.0
+			stdev := 0.0
 			loss := (1.0 - float64(count)/3.0) * 100.0
 			if count > 0 {
 				avg = total / float64(count)
+				if count > 1 {
+					var sqDiffSum float64
+					for _, v := range rtts {
+						d := v - avg
+						sqDiffSum += d * d
+					}
+					stdev = math.Sqrt(sqDiffSum / float64(count-1))
+				}
 			} else {
 				minRtt = 0
 				maxRtt = 0
@@ -252,6 +285,7 @@ func (s *MTRService) parseTracerouteOutput(out string) []db.MTRHop {
 				AvgRtt:      avg,
 				BestRtt:     minRtt,
 				WorstRtt:    maxRtt,
+				StDev:       stdev,
 			})
 		}
 	}

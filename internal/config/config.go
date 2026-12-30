@@ -8,7 +8,7 @@ import (
 )
 
 // Version is the single source of truth for the NetProbe application version.
-const Version = "0.11.10"
+const Version = "0.11.11"
 
 type Config struct {
 	Port                     string

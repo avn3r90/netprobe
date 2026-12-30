@@ -6,6 +6,7 @@ services:
       dockerfile: Dockerfile
       pull: true
     container_name: netprobe
+    init: true
     restart: unless-stopped
     ports:
       - "44555:44555"
@@ -26,27 +27,29 @@ services:
       - HTTP_INTERVAL_SEC=180
       # Interwał automatycznego Speedtestu (w minutach; 0 = tylko na żądanie)
       - SPEEDTEST_INTERVAL_MIN=10
-      # Czy automatycznie odpalać MTR przy wykryciu straty pakietów?
+      # Czy automatycznie odpalać diagnostykę tras przy wykryciu straty pakietów?
       - AUTO_MTR_ON_LOSS=true
+      # Backend diagnostyki tras na Linuxie: traceroute (domyślny, bezpieczny dla cgroup v2) lub mtr
+      - MTR_BACKEND=traceroute
       # Strefa czasowa dla wykresów i logów
       - TZ=Europe/Warsaw
     # Twarde limity zasobów chroniące hosta i inne kontenery przed wyczerpaniem RAM (OOM)
     # memswap_limit równy mem_limit całkowicie blokuje ucieczkę do swapu dyskowego
     mem_limit: 1g
     memswap_limit: 1g
-    pids_limit: 100
+    pids_limit: 256
     deploy:
       resources:
         limits:
           memory: 1G
-          pids: 100
+          pids: 256
     # Uprawnienia do wysyłania surowych pakietów ICMP i diagnostyki MTR
     cap_add:
       - NET_RAW
       - NET_ADMIN
-    # Weryfikacja sprawności aplikacji i bazy danych przez Docker
+    # Weryfikacja sprawności aplikacji i bazy danych przez Docker (bez dodatkowego procesu sh)
     healthcheck:
-      test: ["CMD-SHELL", "curl -f http://127.0.0.1:44555/api/health || exit 1"]
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:44555/api/health"]
       interval: 30s
       timeout: 5s
       retries: 3

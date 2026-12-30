@@ -3,6 +3,13 @@
 Wszystkie istotne zmiany w projekcie NetProbe są dokumentowane w tym pliku.
 Format bazuje na [Keep a Changelog](https://keepachangelog.com/pl/1.0.0/), a wersjonowanie na [Semantic Versioning](https://semver.org/).
 
+## [0.11.11] - 2026-12-30
+
+### Naprawiono i ulepszono
+- **Naprawiony wyciek slotów PID w cgroup v2 (`mtr` → `traceroute`):** domyślnym backendem diagnostyki tras na Linuxie w `internal/monitor/mtr.go` jest teraz `traceroute` (z pełnym obliczaniem `StDev` i testem `TestParseTracerouteOutput`), eliminując wyciek `+1 PID` w `pids.current` na każde uruchomienie `mtr`/`mtr-packet` na jądrze `7.3.9-0-lts`. Opcjonalny powrót do `mtr` możliwy jest przez `MTR_BACKEND=mtr`.
+- **Lepsza diagnostyka błędów komend sieciowych:** dodano `runCommandOutput`, który dołącza `stderr` do zwracanego błędu z `mtr` i `traceroute`.
+- **Konfiguracja Dockera (`docker-compose.yml`, `Dockerfile`):** dodano `init: true` (właściwy reaper procesów PID 1), zmieniono `healthcheck` na exec-form `["CMD", "curl", "-fsS", "http://127.0.0.1:44555/api/health"]` (bez dodatkowego `sh`) oraz zwiększono `pids_limit` ze `100` do `256`.
+
 ## [0.11.10] - 2026-12-26
 
 ### Naprawiono i ulepszono
